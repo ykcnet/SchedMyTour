@@ -1,0 +1,60 @@
+# SchedMyTour
+
+旅遊行程規劃 PWA（繁體中文、手機優先、可離線查看）。規格書見 [`SchedMyTour-spec-Gemini.md`](./SchedMyTour-spec-Gemini.md)，開發交接見 [`HANDOFF.md`](./HANDOFF.md)。
+
+## 功能（步驟 1–8）
+
+1. **行程列表**：新增／開啟／複製／刪除行程；JSON 匯出與匯入（版本驗證、衝突可選覆蓋或另存新）。
+2. **骨架與預算**：出發地與時區、總日期區間、同行人數、幣別與匯率表、預算上限、每日活動上限與起始時間；切段（連續半開區間）、破壞性變更前確認、自動同步城市間交通節點。
+3. **城市間交通**：去程／段間／回程統一表單，可存草稿；Google Flights／Skyscanner 與區域訂票連結模板。
+4. **住宿**：每段一筆住宿、每晚單價或總價、手動車站資訊；Trip.com（優先）、Booking.com、Agoda、Google 住宿搜尋連結；Overpass 最近車站查詢（5 km、15 秒逾時、fallback 火車站、座標快取、限流降級）。
+5. **景點**：候選池、Nominatim 搜尋（間隔 ≥ 1.1 秒、快取）、Leaflet 地圖、結構化開放時間、分群建議分配、每日上移／下移、當日往返日、貼上文字／Google Maps 連結／KML／CSV／ICS 匯入。
+6. **市區交通**：直線距離粗估（步行 4 km/h；> 1.2 km 大眾運輸 20 km/h + 候車 10 分鐘）、Google Maps 大眾運輸路線連結、實際搭乘時間回填（C4／C6 優先採用）。
+7. **檢查**：C1–C6 自動檢查與 R1–R2 人工提醒，依嚴重度分組／篩選，點擊結果跳步驟並開啟對應編輯欄位。
+8. **總覽與輸出**：離線每日行程檢視、ICS 行事曆檔（含 30 分鐘提醒）、Markdown 行程檔、列印／存成 PDF。
+
+所有資料只存在瀏覽器本機（IndexedDB，備援 localStorage），不上傳伺服器、不呼叫需要 API 金鑰的服務。
+
+## 開發
+
+```powershell
+. M:\dev\tools\env.ps1   # M 槽可攜環境
+cd M:\dev\projects\schedmytour
+npm ci --ignore-scripts
+npm run dev              # 本機開發
+npm test                 # Vitest 單元測試
+npm run typecheck        # tsc --noEmit
+npm run build            # 產出 dist/
+npm run smoke            # 端對端煙霧測試（需先 build，使用系統 Chrome／Edge）
+```
+
+- 技術棧：Vite 7 + TypeScript（原生 DOM）、Vitest、`fake-indexeddb`、Leaflet、`playwright-core`（僅煙霧測試用，不下載瀏覽器而是使用系統 Chrome／Edge；找不到時可用 `CHROME_PATH` 指定）。
+- `npm run smoke` 會把 `dist/` 掛在 `/SchedMyTour/` 子路徑下，跑完新增行程→步驟 2–8→下載 ICS／Markdown→列印樣式→重新整理資料仍在→Service Worker 離線載入的完整流程。
+
+## 部署到 GitHub Pages
+
+倉庫尚未設定遠端，需手動執行一次：
+
+1. 在 GitHub 建立倉庫 `SchedMyTour`（public，Pages 免費方案需要）。
+2. 在本機設定遠端並推送 `main`：
+   ```powershell
+   git remote add origin git@github.com:<帳號>/SchedMyTour.git
+   git push -u origin main
+   ```
+3. 到倉庫 **Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**。
+4. `.github/workflows/deploy.yml` 會在 push 到 `main` 時執行 `npm ci`、`npm test`、`npm run build`，並把 `dist/` 發佈到 `https://<帳號>.github.io/SchedMyTour/`。
+
+`vite.config.ts` 使用 `base: './'`、manifest 使用相對路徑 `start_url`／`scope`，`dist/.nojekyll` 與 Service Worker scope 皆已配合子路徑。
+
+## 手機安裝與離線
+
+- **Android Chrome**：開啟網址 → 網址列／選單「安裝應用程式」或「加到主畫面」；安裝後可離線開啟，已瀏覽過的 OSM 圖磚會由 Service Worker 快取。
+- **iPhone Safari**：分享 → 「加入主畫面」；可離線開啟。iOS 可能回收長期未開的 PWA 儲存空間，請定期用頂欄「匯出 JSON 備份」。
+- 離線時可查看行程、地圖（已快取圖磚）；Nominatim／Overpass 搜尋與外部訂票連結需要網路。
+
+## 已知限制
+
+- 手機實機（Android Chrome／iPhone Safari）安裝與離線尚未實測；煙霧測試只在桌面 headless Chrome/Edge 跑過。
+- Overpass／Nominatim／Google Maps／Trip.com 等外部服務未在真實網路逐項驗證參數；Google Maps 短連結（maps.app.goo.gl）無法離線解析。
+- 住宿與當日往返中心點座標目前手動輸入；當日往返設定僅能新增／移除；景點未提供拖曳排序（以按鈕操作）。
+- 單日行程（無段）目前不支援手動新增 Transfer（規格缺口，見 HANDOFF）。

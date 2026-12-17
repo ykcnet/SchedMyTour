@@ -1,0 +1,261 @@
+// 端對端煙霧測試：以系統 Chrome／Edge（headless）跑 dist 建置成果。
+// 用法：npm run build && npm run smoke
+import http from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const distDir = path.join(rootDir, 'dist');
+const BASE_PATH = '/SchedMyTour/';
+
+if (!existsSync(path.join(distDir, 'index.html'))) {
+  console.error('找不到 dist/index.html，請先執行 npm run build');
+  process.exit(1);
+}
+
+function findBrowser() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].filter(Boolean);
+  return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+const executablePath = findBrowser();
+if (!executablePath) {
+  console.error('找不到 Chrome／Edge，請設定環境變數 CHROME_PATH');
+  process.exit(1);
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+};
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (!pathname.startsWith(BASE_PATH)) {
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+    let rel = pathname.slice(BASE_PATH.length);
+    if (rel === '' || rel.endsWith('/')) rel += 'index.html';
+    const file = path.join(distDir, rel);
+    if (!file.startsWith(distDir) || !existsSync(file)) {
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' });
+    res.end(await readFile(file));
+  } catch (error) {
+    res.writeHead(500);
+    res.end(String(error));
+  }
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const port = server.address().port;
+const baseUrl = `http://localhost:${port}${BASE_PATH}`;
+
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+const context = await browser.newContext({ acceptDownloads: true });
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+page.on('console', (msg) => {
+  if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+});
+// 地圖圖磚以 1x1 透明 PNG 回應，避免測試依賴外網
+await context.route('https://*.tile.openstreetmap.org/**', (route) =>
+  route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG }),
+);
+
+const log = (message) => console.log(`[smoke] ${message}`);
+const navTo = async (label) => {
+  await page.locator('.step-nav button', { hasText: label }).click();
+};
+
+try {
+  log(`開啟 ${baseUrl}`);
+  await page.goto(baseUrl, { waitUntil: 'load' });
+  await page.waitForSelector('h1:has-text("我的行程")');
+
+  log('步驟 1：新增行程');
+  await page.getByRole('button', { name: '新增行程' }).click();
+  await page.fill('input[name="name"]', '東京五日');
+  await page.fill('input[name="originName"]', '台北');
+  await page.fill('input[name="originTimezone"]', 'Asia/Taipei');
+  await page.fill('input[name="startDate"]', '2026-04-01');
+  await page.fill('input[name="endDate"]', '2026-04-05');
+  await page.fill('input[name="travelers"]', '2');
+  await page.fill('input[name="primaryCurrency"]', 'TWD');
+  await page.getByRole('button', { name: '建立並開啟' }).click();
+  await page.waitForSelector('h2:has-text("步驟 2：骨架與預算設定")');
+
+  log('步驟 2：切段並儲存草稿骨架');
+  await page.getByRole('button', { name: '新增一段' }).click();
+  let cards = page.locator('[data-segment-card]');
+  await cards.nth(0).locator('[name="segDest"]').fill('東京');
+  await cards.nth(0).locator('[name="segStart"]').fill('2026-04-01');
+  await cards.nth(0).locator('[name="segEnd"]').fill('2026-04-04');
+  await cards.nth(0).locator('[name="segTimezone"]').fill('Asia/Tokyo');
+  await cards.nth(0).locator('[name="segBudgetAmount"]').fill('5000');
+  await cards.nth(0).locator('[name="segBudgetCurrency"]').fill('TWD');
+  await page.getByRole('button', { name: '新增一段' }).click();
+  cards = page.locator('[data-segment-card]');
+  await cards.nth(1).locator('[name="segDest"]').fill('京都');
+  await cards.nth(1).locator('[name="segStart"]').fill('2026-04-04');
+  await cards.nth(1).locator('[name="segEnd"]').fill('2026-04-05');
+  await cards.nth(1).locator('[name="segTimezone"]').fill('Asia/Tokyo');
+  await page.getByRole('button', { name: '儲存骨架與預算設定' }).click();
+  await page.waitForSelector('.banner-ok:has-text("骨架與預算設定已儲存")');
+
+  log('步驟 3：填寫去程城市間交通');
+  await navTo('城市間交通');
+  await page.waitForSelector('h2:has-text("步驟 3：城市間交通")');
+  const transferCards = page.locator('.transfer-card');
+  if ((await transferCards.count()) !== 3) throw new Error('應有 3 筆自動城市間交通節點');
+  await transferCards.nth(0).getByRole('button', { name: '編輯／填寫' }).click();
+  let form = page.locator('[data-transfer-form]');
+  await form.locator('select[name="mode"]').selectOption('plane');
+  await form.locator('input[name="departure"]').fill('2026-04-01T08:00');
+  await form.locator('input[name="arrival"]').fill('2026-04-01T12:00');
+  await form.getByRole('button', { name: '儲存' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已儲存去程城市間交通")');
+  await transferCards.nth(0).locator('a', { hasText: 'Google Flights' }).waitFor();
+
+  log('步驟 4：新增東京住宿');
+  await navTo('住宿');
+  await page.waitForSelector('h2:has-text("步驟 4：住宿")');
+  await page.locator('.lodging-card').nth(0).getByRole('button', { name: '新增住宿' }).click();
+  form = page.locator('[data-lodging-form]');
+  await form.locator('[name="name"]').fill('東京站前飯店');
+  await form.locator('[name="lat"]').fill('35.6812');
+  await form.locator('[name="lng"]').fill('139.7671');
+  await form.locator('select[name="pricingMode"]').selectOption('perNight');
+  await form.locator('[name="pricingAmount"]').fill('5000');
+  await form.locator('[name="pricingCurrency"]').fill('TWD');
+  await form.getByRole('button', { name: '儲存' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已儲存「東京」住宿")');
+
+  log('步驟 5：新增景點、初始化 Leaflet 地圖並分配到 4/1');
+  await navTo('景點');
+  await page.waitForSelector('h2:has-text("步驟 5：景點")');
+  const placeCard = page.locator('.place-card').nth(0);
+  await placeCard.getByRole('button', { name: '新增景點', exact: true }).click();
+  form = page.locator('[data-place-form]');
+  await form.locator('[name="name"]').fill('淺草寺');
+  await form.locator('[name="lat"]').fill('35.7148');
+  await form.locator('[name="lng"]').fill('139.7967');
+  await form.locator('[name="stayMinutes"]').fill('90');
+  await form.locator('[name="mustVisit"]').check();
+  await form.getByRole('button', { name: '新增景點' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已新增景點「淺草寺」")');
+  await page.waitForTimeout(300);
+  if ((await page.locator('.place-card .leaflet-container').count()) === 0) {
+    throw new Error('Leaflet 地圖未初始化');
+  }
+  const poolItem = page.locator('.pool-item').filter({ hasText: '淺草寺' });
+  await poolItem.locator('select').selectOption('2026-04-01');
+  await page.waitForSelector('.banner-ok:has-text("已分配到 2026-04-01")');
+  await page.locator('.assigned-item').filter({ hasText: '淺草寺' }).waitFor();
+
+  log('步驟 6：檢查市區交通路段');
+  await navTo('市區交通');
+  await page.waitForSelector('h2:has-text("步驟 6：市區交通")');
+  await page.locator('.leg-item').first().waitFor();
+
+  log('步驟 7：檢查頁分組');
+  await navTo('檢查');
+  await page.waitForSelector('h2:has-text("步驟 7：檢查")');
+  await page.locator('.check-summary').waitFor();
+  await page.locator('.filter-bar .btn').first().waitFor();
+
+  log('步驟 8：每日檢視、下載 ICS／Markdown、列印樣式');
+  await navTo('總覽定案');
+  await page.waitForSelector('h2:has-text("東京五日")');
+  await page.locator('.overview-card').waitFor();
+  await page.emulateMedia({ media: 'print' });
+  const topbarDisplay = await page.locator('.topbar').evaluate((node) => getComputedStyle(node).display);
+  const overviewDisplay = await page.locator('.overview-card').evaluate((node) => getComputedStyle(node).display);
+  await page.emulateMedia({ media: 'screen' });
+  if (topbarDisplay !== 'none') throw new Error('列印樣式未隱藏頂欄');
+  if (overviewDisplay === 'none') throw new Error('列印樣式把總覽區塊隱藏了');
+
+  const [icsDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: '下載 ICS' }).click(),
+  ]);
+  const icsText = readFileSync(await icsDownload.path(), 'utf8');
+  if (!icsText.startsWith('BEGIN:VCALENDAR') || !icsText.includes('SUMMARY:景點：淺草寺')) {
+    throw new Error('ICS 內容不正確');
+  }
+  if (icsDownload.suggestedFilename() !== '東京五日.ics') {
+    throw new Error(`ICS 檔名不正確：${icsDownload.suggestedFilename()}`);
+  }
+  const [mdDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: '下載 Markdown' }).click(),
+  ]);
+  const mdText = readFileSync(await mdDownload.path(), 'utf8');
+  if (!mdText.includes('# 東京五日') || !mdText.includes('淺草寺')) {
+    throw new Error('Markdown 內容不正確');
+  }
+
+  log('重新整理後資料仍在（IndexedDB）');
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('h1:has-text("我的行程")');
+  const tripCard = page.locator('.trip-card').filter({ hasText: '東京五日' });
+  await tripCard.waitFor();
+  await tripCard.getByRole('button', { name: '開啟' }).click();
+  await page.waitForSelector('h2:has-text("步驟 2：骨架與預算設定")');
+
+  log('Service Worker 離線載入');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  // 讓第二次線上載入經過 SW，確保 HTML 與雜湊資產進快取
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('h1:has-text("我的行程")');
+  const controlled = await page.evaluate(() => Boolean(navigator.serviceWorker.controller));
+  if (!controlled) throw new Error('Service Worker 未接管頁面');
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('h1:has-text("我的行程")', { timeout: 10000 });
+  await page.locator('.trip-card').filter({ hasText: '東京五日' }).waitFor();
+  await context.setOffline(false);
+
+  if (errors.length > 0) {
+    throw new Error(`頁面出現錯誤：\n${errors.join('\n')}`);
+  }
+  log('全部通過');
+} catch (error) {
+  console.error('[smoke] 失敗：', error);
+  if (errors.length > 0) console.error('[smoke] 頁面錯誤：\n' + errors.join('\n'));
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  server.close();
+}

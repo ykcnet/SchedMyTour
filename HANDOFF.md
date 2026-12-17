@@ -1,6 +1,6 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T11 完成（步驟 1–8 全部可用；剩 T12 瀏覽器／手機實測與部署）
+> 更新：2026-12-17｜T1–T12 完成（步驟 1–8 可用；桌面 smoke 通過；待推送部署與手機實機驗證）
 
 ## 目前狀態
 
@@ -59,11 +59,17 @@
   - `src/ui/app.ts` 步驟 8：離線每日行程檢視（城市間交通、每日景點順序與預估時間、市區交通、當晚住宿名稱／地址／電話／訂位代號／備註、景點與路線的 Google Maps 連結）＋下載 ICS、下載 Markdown、列印／存成 PDF（`window.print()`）；列印樣式 `@media print` 隱藏頂欄、步驟列、按鈕與提示，列印區塊為 `.print-area`。
   - 測試：22 files、219 tests passed。
 
-## 下一步（依序）
+- [已做] **T12 桌面端對端煙霧測試＋部署準備**：
+  - `scripts/smoke.mjs`（`npm run smoke`，devDependency `playwright-core` 使用系統 Chrome／Edge，不需下載瀏覽器）：把 `dist/` 掛在 `/SchedMyTour/` 子路徑，headless 走完新增行程→步驟 2 切段→步驟 3 去程交通→步驟 4 住宿→步驟 5 新增景點／Leaflet 地圖初始化／分配日期→步驟 6 路段→步驟 7 檢查頁→步驟 8 列印媒體查詢（`.topbar` 隱藏、`.overview-card` 顯示）／下載 ICS 與 Markdown 並檢查檔名與內容→重新整理 IndexedDB 資料仍在→Service Worker 接管後離線重新載入成功。
+  - `README.md`：功能、開發指令、GitHub Pages 部署步驟、手機安裝與離線說明、已知限制。
+  - `.github/workflows/deploy.yml`：push `main` 時 `npm ci` → `npm test` → `npm run build` → 發佈 Pages。
+  - 注意：`git remote` 尚未設定、沒有 `gh` CLI，**尚未實際 push 或部署**。
 
-1. **T12 手動瀏覽器實測＋手機安裝與離線驗證**：`npm run dev` 走一遍步驟 1–8、列印預覽、ICS 匯入手機行事曆；`npm run build` 後部署 GitHub Pages 並在 Android Chrome／iPhone Safari 實測安裝與離線（含 OSM 圖磚快取）。
-2. 可選：把 Nominatim client 接到住宿與當日往返中心點欄位、當日往返編輯、README。
-3. 全部驗證完成後依 skill 更新 HANDOFF 並收尾（目前兩個 commit 之後的工作樹乾淨、尚未 push）。
+## 下一步（使用者操作）
+
+1. 建立 GitHub 倉庫 `SchedMyTour` → `git remote add origin ...` → `git push -u origin main` → Settings → Pages → Source 選 GitHub Actions（詳見 `README.md`）。
+2. 部署後用 Android Chrome／iPhone Safari 實測安裝、離線開啟、已瀏覽圖磚離線查看，以及把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
+3. 可選改進：把 Nominatim client 接到住宿與當日往返中心點座標欄位；當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
 
 ## [待決]
 
@@ -137,4 +143,5 @@ npm run dev       # 本機開發
 - [證據] `npx vitest run`：22 files、219 tests passed（2026-12-17，含 T11）。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
-- [限制] 尚無瀏覽器 DOM 實測與手機實機驗證。
+- [證據] `npm run smoke`：2026-12-17 通過（headless Chrome，`/SchedMyTour/` 子路徑，含離線重載與 ICS／Markdown 下載）。
+- [限制] 手機實機（Android Chrome／iPhone Safari）安裝、離線、ICS 匯入行事曆尚未實測；GitHub Pages 尚未部署。
