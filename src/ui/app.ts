@@ -80,6 +80,12 @@ import {
 } from './skeleton';
 import { computeStepStatuses, STEP_STATUS_TEXT, STEP_TITLES } from './status';
 import { buildTransferUpdate, isCompleteTransfer, type TransferFormInput } from './transfer';
+import {
+  buildLegActualUpdate,
+  buildSegmentTransitDays,
+  type ActualField,
+  type TransitLeg,
+} from './transit';
 
 const TRANSFER_NODE_LABELS: Record<Transfer['nodeType'], string> = {
   outbound: '去程',
@@ -679,6 +685,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     else if (state.step === 3) content = renderStep3(trip);
     else if (state.step === 4) content = renderStep4(trip);
     else if (state.step === 5) content = renderStep5(trip);
+    else if (state.step === 6) content = renderStep6(trip);
     else if (state.step === 7) content = renderCheckPreview(trip);
     else content = renderPlaceholder(state.step);
 
@@ -2318,6 +2325,162 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ),
     );
     return form;
+  }
+
+  // ---------- 步驟 6：市區交通 ----------
+
+  async function handleLegActual(placeId: string, field: ActualField, text: string): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      const updated = buildLegActualUpdate(trip, placeId, field, text);
+      await saveTripUpdate(
+        updated,
+        text.trim() === '' ? '已清除實填時間（改用粗估）' : '已更新實際搭乘時間（檢查將優先採用）',
+      );
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  function renderTransitLeg(leg: TransitLeg): HTMLElement {
+    const estimatedRounded = Math.round(leg.estimatedMinutes);
+    const form = el(
+      'form',
+      {
+        class: 'leg-actual-form',
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          const input = form.querySelector<HTMLInputElement>('[name="actualMinutes"]');
+          void handleLegActual(leg.placeId, leg.field, input?.value ?? '');
+        },
+      },
+      el('input', {
+        type: 'number',
+        name: 'actualMinutes',
+        value: leg.actualMinutes !== null ? String(leg.actualMinutes) : '',
+        min: '0',
+        step: '1',
+        placeholder: `粗估 ${estimatedRounded}`,
+        'aria-label': `${leg.fromLabel} 到 ${leg.toLabel} 實際搭乘時間（分鐘）`,
+      }),
+      el('button', { type: 'submit', class: 'btn btn-sm' }, '儲存'),
+      leg.actualMinutes !== null
+        ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-sm btn-ghost',
+              onclick: () => void handleLegActual(leg.placeId, leg.field, ''),
+            },
+            '清除',
+          )
+        : null,
+    );
+
+    return el(
+      'div',
+      { class: 'leg-item' },
+      el(
+        'div',
+        { class: 'leg-head' },
+        el('strong', {}, `${leg.fromLabel} → ${leg.toLabel}`),
+        el(
+          'span',
+          { class: `badge ${leg.isEstimate ? 'badge-draft' : 'badge-done'}` },
+          leg.isEstimate ? '估算（粗估）' : '實填',
+        ),
+      ),
+      el(
+        'p',
+        { class: 'meta' },
+        `直線 ${leg.distanceKm.toFixed(2)} km・粗估 ${estimatedRounded} 分鐘${
+          leg.actualMinutes !== null
+            ? `・實填 ${leg.actualMinutes} 分鐘（採用實填）`
+            : '・未填實際時間（暫用粗估）'
+        }`,
+      ),
+      el(
+        'div',
+        { class: 'leg-actions' },
+        el(
+          'a',
+          { class: 'btn btn-sm', href: leg.mapsUrl, target: '_blank', rel: 'noopener noreferrer' },
+          'Google Maps 路線',
+        ),
+        form,
+      ),
+    );
+  }
+
+  function renderStep6(trip: Trip): HTMLElement {
+    if (trip.segments.length === 0) {
+      return el(
+        'section',
+        { class: 'card' },
+        el('h2', {}, '步驟 6：市區交通'),
+        el('p', {}, '此行程沒有段；單日行程目前不提供市區交通估算。請先到步驟 2 建立段。'),
+      );
+    }
+    const intro = el(
+      'div',
+      { class: 'card' },
+      el('h2', {}, '步驟 6：市區交通'),
+      el(
+        'p',
+        { class: 'meta' },
+        '只做提醒與粗估：以 OSM 座標直線距離換算，步行 4 km/h；超過 1.2 km 改以大眾運輸粗估 20 km/h + 候車緩衝 10 分鐘，皆為粗估參考值。填回實際搭乘時間後，C4／C6 優先採用實填值；未填則標示「估算」。捷運／地鐵優先為人工規劃原則，不自動計算路網。',
+      ),
+    );
+    const cards = trip.segments.map((segment) => {
+      const days = buildSegmentTransitDays(trip, segment.id);
+      const card = el(
+        'article',
+        { class: 'card transit-card' },
+        el(
+          'div',
+          { class: 'transfer-head' },
+          el('div', {}, el('span', { class: 'tag' }, '市區交通'), el('h3', {}, segment.destinationName)),
+          el('span', { class: 'meta' }, `${segment.startDate} ～ ${segment.endDate}`),
+        ),
+      );
+      const daysWithLegs = days.filter((day) => day.legs.length > 0);
+      if (daysWithLegs.length === 0) {
+        card.append(el('p', { class: 'meta' }, '尚未安排任何景點；請先到步驟 5 分配景點。'));
+        return card;
+      }
+      for (const day of daysWithLegs) {
+        const dayTrip = segment.dayTrips.find((d) => d.date === day.date);
+        const box = el(
+          'div',
+          { class: 'day-box' },
+          el(
+            'div',
+            { class: 'day-head' },
+            el('strong', {}, `${day.date}（週${weekdayLabel(day.date)}）`),
+            dayTrip
+              ? el('span', { class: 'badge badge-draft' }, `當日往返中心：${dayTrip.centerName}`)
+              : null,
+            day.summary
+              ? el(
+                  'span',
+                  { class: 'meta' },
+                  `交通合計約 ${Math.round(day.summary.totalMinutes)} 分鐘${
+                    day.summary.estimateCount > 0
+                      ? `（${day.summary.estimateCount} 段估算）`
+                      : '（全部實填）'
+                  }`,
+                )
+              : null,
+          ),
+        );
+        for (const leg of day.legs) box.append(renderTransitLeg(leg));
+        card.append(box);
+      }
+      return card;
+    });
+    return el('section', { class: 'step-section' }, intro, ...cards);
   }
 
   function renderPlaceholder(step: number): HTMLElement {

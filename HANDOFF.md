@@ -1,6 +1,6 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T8 完成（步驟 1–5 可用）
+> 更新：2026-12-17｜T1–T9 完成（步驟 1–6 可用）
 
 ## 目前狀態
 
@@ -41,13 +41,17 @@
   - `src/ui/app.ts` 步驟 5：每段卡片含新增景點表單、匯入面板（預覽可匯入／未解析清單、確認才寫入）、Nominatim 搜尋（結果一鍵加入候選池）、Leaflet 地圖（circleMarker：住宿藍、當日往返中心橘、已分配綠、候選灰；彈窗用 textContent 防 XSS）、每日排程（上移／下移／移回候選池）、當日往返表單與移除、候選池（顯示距住宿距離與最近中心建議日、下拉分配日期、編輯／刪除）、套用分群建議。
   - 測試：17 files、181 tests passed（Nominatim／分群／匯入解析皆為單元測試）。
 
+- [已做] **T9 市區交通（步驟 6）**：
+  - `src/ui/transit.ts`：`buildDayTransitLegs`（住宿／當日往返中心→首景點、相鄰景點、末景點→住宿／中心；直線距離＋4.5 粗估；實填優先；`isEstimate` 標示）、`googleMapsTransitUrl`（`api=1`、起訖座標、`travelmode=transit`）、`summarizeDayTransit`、`buildSegmentTransitDays`、`buildLegActualUpdate`（寫回／清除實填時間，空白 → null）。
+  - `src/ui/app.ts` 步驟 6：每段每日路段清單（起訖、直線 km、粗估分鐘、估算／實填標示、Google Maps 路線連結、實際搭乘時間輸入＋儲存／清除）、每日交通合計（實填優先、估算段數）；無景點日只提示到步驟 5 分配。
+  - 測試：18 files、191 tests passed。
+
 ## 下一步（依序）
 
-1. **T9 市區交通（步驟 6）**：景點間直線距離、粗估時間、Google Maps 路線連結、實填交通時間回填（`Place.actualTravelToNextMinutes`／`actualTravelFromAnchorMinutes`／`actualTravelToAnchorMinutes`）。
-2. **T10 檢查頁完整 UI**：篩選、嚴重度分組、點擊跳轉編輯欄位（目前步驟 7 已有唯讀預覽與跳步驟）。
-3. **T11 總覽與輸出**：離線每日檢視、ICS、Markdown、列印 PDF。
-4. **T12 手機安裝與離線實測**。
-5. 建議先 `npm run dev` 手動走一遍步驟 1–5（本環境無瀏覽器自動化工具，UI 與 Leaflet 地圖僅經型別檢查、build 與純函式測試；Nominatim／Overpass 未在真實網路實測）。
+1. **T10 檢查頁完整 UI**：嚴重度分組／篩選、點擊跳轉到對應步驟（目前步驟 7 已有唯讀清單與點擊跳步驟，但尚未分組／篩選）。
+2. **T11 總覽與輸出**：離線每日檢視、ICS、Markdown、列印 PDF（步驟 8）。
+3. **T12 手機安裝與離線實測**。
+4. 建議先 `npm run dev` 手動走一遍步驟 1–6（本環境無瀏覽器自動化工具，UI 與 Leaflet 地圖僅經型別檢查、build 與純函式測試；Nominatim／Overpass／Google Maps 連結未在真實網路實測）。
 
 ## [待決]
 
@@ -117,7 +121,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：17 files、181 tests passed（2026-12-17，含 T8）。
+- [證據] `npx vitest run`：18 files、191 tests passed（2026-12-17，含 T9）。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [限制] 尚無瀏覽器 DOM 實測與手機實機驗證。

@@ -1,0 +1,221 @@
+import { estimateTravelMinutes, haversineKm, isValidCoord } from '../check/engine';
+import { scheduleDates } from '../model/dates';
+import type { Coord, LocalDate, Place, Segment, Trip } from '../model/types';
+
+export type ActualField =
+  | 'actualTravelFromAnchorMinutes'
+  | 'actualTravelToAnchorMinutes'
+  | 'actualTravelToNextMinutes';
+
+export type TransitLegKind = 'fromAnchor' | 'between' | 'toAnchor';
+
+export interface TransitLeg {
+  /** `${date}:${kind}:${fromId}:${toId}` */
+  key: string;
+  kind: TransitLegKind;
+  date: LocalDate;
+  segmentId: string;
+  fromLabel: string;
+  toLabel: string;
+  fromCoord: Coord;
+  toCoord: Coord;
+  distanceKm: number;
+  /** 依直線距離與 4.5 規則算出的粗估分鐘數 */
+  estimatedMinutes: number;
+  /** 實際搭乘時間（分鐘）；null 代表未填 */
+  actualMinutes: number | null;
+  /** 檢查與合計採用的分鐘數（實填優先） */
+  minutesUsed: number;
+  /** true = 使用粗估 */
+  isEstimate: boolean;
+  /** 實填值存放位置（景點 id + 欄位） */
+  placeId: string;
+  field: ActualField;
+  mapsUrl: string;
+}
+
+export function googleMapsTransitUrl(from: Coord, to: Coord): string {
+  const origin = `${from.lat},${from.lng}`;
+  const destination = `${to.lat},${to.lng}`;
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=transit`;
+}
+
+function actualOf(place: Place, field: ActualField): number | null {
+  const value = place[field];
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+interface AnchorInfo {
+  coord: Coord;
+  label: string;
+}
+
+function anchorOf(segment: Segment, date: LocalDate): AnchorInfo | null {
+  const dayTrip = segment.dayTrips.find((d) => d.date === date);
+  if (dayTrip) {
+    if (!isValidCoord(dayTrip.centerCoord)) return null;
+    return { coord: dayTrip.centerCoord, label: `當日往返中心「${dayTrip.centerName}」` };
+  }
+  if (segment.lodging && isValidCoord(segment.lodging.coord)) {
+    return { coord: segment.lodging.coord, label: `住宿「${segment.lodging.name}」` };
+  }
+  return null;
+}
+
+function makeLeg(
+  params: Omit<TransitLeg, 'distanceKm' | 'estimatedMinutes' | 'minutesUsed' | 'isEstimate' | 'mapsUrl'>,
+): TransitLeg {
+  const distanceKm = haversineKm(params.fromCoord, params.toCoord);
+  const estimatedMinutes = estimateTravelMinutes(distanceKm);
+  const minutesUsed = params.actualMinutes ?? estimatedMinutes;
+  return {
+    ...params,
+    distanceKm,
+    estimatedMinutes,
+    minutesUsed,
+    isEstimate: params.actualMinutes === null,
+    mapsUrl: googleMapsTransitUrl(params.fromCoord, params.toCoord),
+  };
+}
+
+/**
+ * 列出某段某天的市區交通路段（依規格 4.5）：
+ * 住宿／當日往返中心 → 當日首景點、相鄰景點之間、當日末景點 → 住宿／中心。
+ * 只採直線距離粗估，不呼叫外部路徑規劃 API。
+ */
+export function buildDayTransitLegs(trip: Trip, segmentId: string, date: LocalDate): TransitLeg[] {
+  const segment = trip.segments.find((s) => s.id === segmentId);
+  if (!segment) return [];
+  const places = segment.places
+    .filter((p) => p.assignedDate === date && isValidCoord(p.coord))
+    .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+  if (places.length === 0) return [];
+
+  const legs: TransitLeg[] = [];
+  const anchor = anchorOf(segment, date);
+  const first = places[0]!;
+  const last = places[places.length - 1]!;
+
+  if (anchor) {
+    legs.push(
+      makeLeg({
+        key: `${date}:fromAnchor:${first.id}`,
+        kind: 'fromAnchor',
+        date,
+        segmentId,
+        fromLabel: anchor.label,
+        toLabel: first.name,
+        fromCoord: anchor.coord,
+        toCoord: first.coord,
+        actualMinutes: actualOf(first, 'actualTravelFromAnchorMinutes'),
+        placeId: first.id,
+        field: 'actualTravelFromAnchorMinutes',
+      }),
+    );
+  }
+
+  for (let i = 0; i + 1 < places.length; i++) {
+    const from = places[i]!;
+    const to = places[i + 1]!;
+    legs.push(
+      makeLeg({
+        key: `${date}:between:${from.id}:${to.id}`,
+        kind: 'between',
+        date,
+        segmentId,
+        fromLabel: from.name,
+        toLabel: to.name,
+        fromCoord: from.coord,
+        toCoord: to.coord,
+        actualMinutes: actualOf(from, 'actualTravelToNextMinutes'),
+        placeId: from.id,
+        field: 'actualTravelToNextMinutes',
+      }),
+    );
+  }
+
+  if (anchor) {
+    legs.push(
+      makeLeg({
+        key: `${date}:toAnchor:${last.id}`,
+        kind: 'toAnchor',
+        date,
+        segmentId,
+        fromLabel: last.name,
+        toLabel: anchor.label,
+        fromCoord: last.coord,
+        toCoord: anchor.coord,
+        actualMinutes: actualOf(last, 'actualTravelToAnchorMinutes'),
+        placeId: last.id,
+        field: 'actualTravelToAnchorMinutes',
+      }),
+    );
+  }
+
+  return legs;
+}
+
+export interface TransitDaySummary {
+  date: LocalDate;
+  legCount: number;
+  estimateCount: number;
+  totalMinutes: number;
+}
+
+export function summarizeDayTransit(legs: TransitLeg[]): TransitDaySummary | null {
+  if (legs.length === 0) return null;
+  const first = legs[0]!;
+  let totalMinutes = 0;
+  let estimateCount = 0;
+  for (const leg of legs) {
+    totalMinutes += leg.minutesUsed;
+    if (leg.isEstimate) estimateCount++;
+  }
+  return { date: first.date, legCount: legs.length, estimateCount, totalMinutes };
+}
+
+/** 某段所有排程日的交通路段 */
+export function buildSegmentTransitDays(
+  trip: Trip,
+  segmentId: string,
+): Array<{ date: LocalDate; legs: TransitLeg[]; summary: TransitDaySummary | null }> {
+  const segment = trip.segments.find((s) => s.id === segmentId);
+  if (!segment) return [];
+  return scheduleDates(segment.startDate, segment.endDate).map((date) => {
+    const legs = buildDayTransitLegs(trip, segmentId, date);
+    return { date, legs, summary: summarizeDayTransit(legs) };
+  });
+}
+
+/** 寫回實際搭乘時間（分鐘）；空字串代表清除實填、回歸粗估 */
+export function buildLegActualUpdate(
+  trip: Trip,
+  placeId: string,
+  field: ActualField,
+  actualMinutesText: string,
+  now: Date = new Date(),
+): Trip {
+  const updated = structuredClone(trip);
+  let target: Place | null = null;
+  for (const segment of updated.segments) {
+    const place = segment.places.find((p) => p.id === placeId);
+    if (place) {
+      target = place;
+      break;
+    }
+  }
+  if (!target) throw new Error('找不到景點');
+
+  const text = actualMinutesText.trim();
+  if (text === '') {
+    target[field] = null;
+  } else {
+    const value = Number(text);
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error('實際搭乘時間必須是非負數字');
+    }
+    target[field] = value;
+  }
+  updated.updatedAt = now.toISOString();
+  return updated;
+}
