@@ -1,6 +1,6 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T12 完成（步驟 1–8 可用；桌面 smoke 通過；待推送部署與手機實機驗證）
+> 更新：2026-12-17｜T1–T12 完成；已部署到 https://ykcnet.github.io/ShedMyTour/（線上檢查通過，待手機實機驗證）
 
 ## 目前狀態
 
@@ -67,8 +67,8 @@
 
 ## 下一步（使用者操作）
 
-1. GitHub 倉庫已建立：`https://github.com/ykcnet/ShedMyTour`（名稱沿用 `ShedMyTour`）；remote `origin` 已設定、`main` 已推送。第一次 workflow（run 49969440129、49969598875）的 `npm ci`、`npm test`、`npm run build` 都成功，但 `actions/configure-pages` 失敗，原因是 **Pages 尚未啟用**。請到 **https://github.com/ykcnet/ShedMyTour/settings/pages → Build and deployment → Source 選 GitHub Actions**（存檔），再到 Actions 重跑 `Deploy to GitHub Pages`；成功後網址為 `https://ykcnet.github.io/ShedMyTour/`。
-2. 部署後用 Android Chrome／iPhone Safari 實測安裝、離線開啟、已瀏覽圖磚離線查看，以及把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
+1. 部署已完成：GitHub Pages 來源已設為 GitHub Actions，workflow run `49970465031` 成功，網站 `https://ykcnet.github.io/ShedMyTour/` 線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
+2. 仍待手機實機：用 Android Chrome／iPhone Safari 安裝 PWA、離線開啟、已瀏覽圖磚離線查看，以及把匯出的 ICS 匯入手機行事曆确认時區與鬧鐘。
 3. 可選改進：把 Nominatim client 接到住宿與當日往返中心點座標欄位；當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
 
 ## [待決]
@@ -144,4 +144,5 @@ npm run dev       # 本機開發
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [證據] `npm run smoke`：2026-12-17 通過（headless Chrome，`/SchedMyTour/` 子路徑，含離線重載與 ICS／Markdown 下載）。
-- [限制] 手機實機（Android Chrome／iPhone Safari）安裝、離線、ICS 匯入行事曆尚未實測；GitHub Pages 尚未部署。
+- [證據] 線上部署檢查（2026-12-17）：`https://ykcnet.github.io/ShedMyTour/` HTTP 200；manifest／sw／icons HTTP 200；headless Chrome 線上載入、SW 接管、離線重載、0 console error。
+- [限制] 手機實機（Android Chrome／iPhone Safari）安裝、離線、ICS 匯入行事曆尚未實測。
