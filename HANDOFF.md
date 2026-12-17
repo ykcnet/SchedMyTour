@@ -98,6 +98,13 @@
   - `scripts/smoke.mjs` 新增分享匯入流程（直接開啟帶 share 參數的網址 → 分享卡片 → 匯入到「東京五日」→ 步驟 5 匯入面板預覽 1 個景點、文字已預填、網址參數已清除）。
   - 測試：24 files、242 tests passed；smoke 通過。
 
+- [已做] **修正住宿附近車站查詢（Overpass 多端點 fallback）**：
+  - 實測發現公開 Overpass 端點不穩：官方 `overpass-api.de` 回 502 at capacity 或逾時；`overpass.kumi.systems`／`overpass.private.coffee` 以 HTTP 200 回傳 HTML runtime error 頁（資料庫維護）；`overpass.osm.jp`／`overpass.openstreetmap.ru` 連線失敗或逾時。舊程式碼只打官方單一端點，且把 HTTP 200 HTML 誤判為網路錯誤，因此使用者看到查不到車站。
+  - `src/services/overpass.ts` 改寫：單一查詢 `buildStationQuery` 取得站點與地鐵出入口再由客戶端分類（捷運優先、最近者）；`lookupNearestStation` 依序嘗試 `OVERPASS_ENDPOINTS` 五個端點（單一端點 timeout 15 秒、合計上限 30 秒），429／502／503／504 → rate-limited、非 JSON 或格式錯誤 → error、逾時 → timeout、網路錯誤 → network，失敗換下一個端點，全部失敗才回 unavailable；found／none 才快取。
+  - UI 訊息：rate-limited 顯示「伺服器忙碌或限流」；仍可在住宿編輯手動輸入車站名稱與距離。
+  - 測試：`src/services/overpass.test.ts` 改寫（含 502→HTML 錯誤頁→下一端點成功、全部失敗不快取、捷運優先、way center、快取等）；24 files、243 tests passed。
+  - 限制：撰寫時公開 Overpass 端點普遍異常，無法在真實網路端到端驗證「查到車站」；程式以模擬回應覆蓋所有分支，待公開服務恢復後可再實測。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
@@ -174,7 +181,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：24 files、242 tests passed（2026-12-17，含 Web Share Target）。
+- [證據] `npx vitest run`：24 files、243 tests passed（2026-12-17，含 Overpass 多端點 fallback 測試）。
 - [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。

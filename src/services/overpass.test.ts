@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { haversineKm } from '../check/engine';
 import {
-  buildMetroQuery,
-  buildRailQuery,
+  buildStationQuery,
+  classifyStationKind,
+  findNearestStations,
   LocalStorageStationCache,
   lookupNearestStation,
+  OVERPASS_ENDPOINTS,
   stationCacheKey,
   type StationCache,
   type StationLookupResult,
@@ -61,165 +63,195 @@ function jsonResponse(data: unknown, status = 200): Response {
 
 interface MockFetch {
   fetchFn: typeof fetch;
-  queries: string[];
+  calls: Array<{ url: string; query: string }>;
 }
 
-function mockFetch(responses: Array<() => Response | Promise<Response>>): MockFetch {
+type Responder = (url: string) => Response | Promise<Response>;
+
+function mockFetch(responders: Responder[] | Responder): MockFetch {
+  const calls: Array<{ url: string; query: string }> = [];
+  const list = Array.isArray(responders) ? responders : [responders];
   let index = 0;
-  const queries: string[] = [];
-  const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
     const body = typeof init?.body === 'string' ? init.body : '';
-    queries.push(decodeURIComponent(body.replace(/^data=/, '')));
-    const maker = responses[Math.min(index, responses.length - 1)]!;
+    calls.push({ url, query: decodeURIComponent(body.replace(/^data=/, '')) });
+    const responder = list[Math.min(index, list.length - 1)]!;
     index++;
-    return maker();
+    return responder(url);
   }) as typeof fetch;
-  return { fetchFn, queries };
+  return { fetchFn, calls };
 }
 
 const HOTEL = { lat: 35.6812, lng: 139.7671 };
+const ENDPOINTS = ['https://a.test/api', 'https://b.test/api'];
 
 describe('Overpass 最近車站查詢', () => {
-  it('查詢參數：半徑 5 km、timeout 15 秒、先捷運後火車', () => {
-    const metroQuery = buildMetroQuery(HOTEL);
-    expect(metroQuery).toContain('[timeout:15]');
-    expect(metroQuery).toContain('around:5000,35.6812,139.7671');
-    expect(metroQuery).toContain('"station"="subway"');
-    expect(metroQuery).toContain('subway_entrance');
-
-    const railQuery = buildRailQuery(HOTEL);
-    expect(railQuery).toContain('around:5000,35.6812,139.7671');
-    expect(railQuery).toContain('station|halt');
-    expect(railQuery).toContain('"station"!="subway"');
+  it('查詢參數：半徑 5 km、timeout 15 秒、單一查詢取得站點與地鐵出入口', () => {
+    const query = buildStationQuery(HOTEL);
+    expect(query).toContain('[timeout:15]');
+    expect(query).toContain('around:5000,35.6812,139.7671');
+    expect(query).toContain('station|halt|subway_entrance');
+    expect(query).toContain('out center tags;');
+    expect(OVERPASS_ENDPOINTS[0]).toBe('https://overpass-api.de/api/interpreter');
+    expect(OVERPASS_ENDPOINTS.length).toBeGreaterThan(1);
   });
 
-  it('找到捷運站：回傳最近者、計算直線距離、不再查火車站並寫入快取', async () => {
-    const station = { lat: 35.682, lon: 139.768 };
-    const { fetchFn, queries } = mockFetch([
-      () =>
-        jsonResponse({
-          elements: [
-            { lat: 35.7, lon: 139.79, tags: { name: '較遠站' } },
-            { lat: station.lat, lon: station.lon, tags: { name: '東京站' } },
-          ],
-        }),
-    ]);
+  it('站點分類：subway_entrance 與 station=subway 為捷運；station/halt 其餘為火車', () => {
+    expect(classifyStationKind({ tags: { railway: 'subway_entrance' } })).toBe('metro');
+    expect(classifyStationKind({ tags: { railway: 'station', station: 'subway' } })).toBe('metro');
+    expect(classifyStationKind({ tags: { railway: 'station' } })).toBe('rail');
+    expect(classifyStationKind({ tags: { railway: 'halt' } })).toBe('rail');
+    expect(classifyStationKind({ tags: { railway: 'tram_stop' } })).toBeNull();
+    expect(classifyStationKind({})).toBeNull();
+  });
+
+  it('有捷運站時優先回傳最近捷運站（即使火車站更近），計算直線距離並寫入快取', async () => {
+    const nearestMetro = { lat: 35.682, lon: 139.768 };
+    const mock = mockFetch(() =>
+      jsonResponse({
+        elements: [
+          { lat: 35.6813, lon: 139.7672, tags: { name: '東京站', railway: 'station', station: 'railway' } },
+          { lat: 35.70, lon: 139.79, tags: { name: '較遠捷運站', railway: 'station', station: 'subway' } },
+          { lat: nearestMetro.lat, lon: nearestMetro.lon, tags: { name: '東京地下鐵站', railway: 'station', station: 'subway' } },
+          { lat: 35.6811, lon: 139.767, tags: { name: '出口', railway: 'subway_entrance' } },
+        ],
+      }),
+    );
     const cache = new MapCache();
-    const result = await lookupNearestStation(HOTEL, { fetchFn, cache });
+    const result = await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, endpoints: ENDPOINTS, cache });
 
     expect(result.status).toBe('found');
     if (result.status === 'found') {
-      expect(result.station).toMatchObject({ name: '東京站', kind: 'metro' });
-      expect(result.station.distanceKm).toBeCloseTo(
-        haversineKm(HOTEL, { lat: station.lat, lng: station.lon }),
-        6,
-      );
+      expect(result.station).toMatchObject({ name: '出口', kind: 'metro' });
+      expect(result.station.distanceKm).toBeCloseTo(haversineKm(HOTEL, { lat: 35.6811, lng: 139.767 }), 6);
     }
-    expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain('"station"="subway"');
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.calls[0]!.url).toBe(ENDPOINTS[0]);
 
-    const cached = await lookupNearestStation(HOTEL, { fetchFn, cache });
+    const cached = await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, endpoints: ENDPOINTS, cache });
     expect(cached).toEqual(result);
-    expect(queries).toHaveLength(1);
+    expect(mock.calls).toHaveLength(1);
   });
 
-  it('查無捷運站時 fallback 火車站（支援 way 的 center 座標與未命名車站）', async () => {
-    const railCoord = { lat: 34.9858, lon: 135.7588 };
-    const { fetchFn, queries } = mockFetch([
-      () => jsonResponse({ elements: [] }),
-      () => jsonResponse({ elements: [{ center: railCoord, tags: { name: '京都站' } }] }),
-    ]);
-    const cache = new MapCache();
-    const result = await lookupNearestStation({ lat: 34.986, lng: 135.759 }, { fetchFn, cache });
-
+  it('沒有捷運站時 fallback 最近火車站（支援 way center 與未命名車站）', async () => {
+    const mock = mockFetch(() =>
+      jsonResponse({
+        elements: [
+          { center: { lat: 34.9858, lon: 135.7588 }, tags: { name: '京都站', railway: 'station' } },
+          { center: { lat: 34.98, lon: 135.75 }, tags: { railway: 'halt' } },
+        ],
+      }),
+    );
+    const result = await lookupNearestStation({ lat: 34.986, lng: 135.759 }, { fetchFn: mock.fetchFn, endpoints: ENDPOINTS });
     expect(result.status).toBe('found');
     if (result.status === 'found') {
       expect(result.station).toMatchObject({ name: '京都站', kind: 'rail' });
       expect(result.station.distanceKm).toBeGreaterThan(0);
     }
-    expect(queries).toHaveLength(2);
-    expect(queries[1]).toContain('"station"!="subway"');
-    expect(cache.get(stationCacheKey({ lat: 34.986, lng: 135.759 }))).toEqual(result);
+    expect(mock.calls).toHaveLength(1);
   });
 
-  it('未命名車站以「未命名車站」呈現', async () => {
-    const { fetchFn } = mockFetch([
-      () => jsonResponse({ elements: [{ lat: 35.682, lon: 139.768 }] }),
-    ]);
-    const result = await lookupNearestStation(HOTEL, { fetchFn });
-    expect(result.status).toBe('found');
-    if (result.status === 'found') expect(result.station.name).toBe('未命名車站');
-  });
-
-  it('捷運與火車站皆查無 → none 並快取', async () => {
-    const { fetchFn, queries } = mockFetch([
-      () => jsonResponse({ elements: [] }),
-      () => jsonResponse({ elements: [] }),
-    ]);
+  it('周邊沒有任何車站（合法空 elements）→ none 並快取', async () => {
+    const mock = mockFetch(() => jsonResponse({ elements: [] }));
     const cache = new MapCache();
-    const result = await lookupNearestStation(HOTEL, { fetchFn, cache });
+    const result = await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, endpoints: ENDPOINTS, cache });
     expect(result).toEqual({ status: 'none' });
-    expect(queries).toHaveLength(2);
-
-    const again = await lookupNearestStation(HOTEL, { fetchFn, cache });
-    expect(again).toEqual({ status: 'none' });
-    expect(queries).toHaveLength(2);
+    expect(cache.get(stationCacheKey(HOTEL))).toEqual({ status: 'none' });
+    await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, endpoints: ENDPOINTS, cache });
+    expect(mock.calls).toHaveLength(1);
   });
 
-  it('429 與 504 → unavailable rate-limited，且不快取', async () => {
+  it('單一端點 502 或回傳 HTTP 200 的 HTML 錯誤頁時，自動改用下一個端點', async () => {
+    const gateway = new Response('capacity', { status: 502 });
+    const htmlError = new Response('<!DOCTYPE html><html><body>runtime error</body></html>', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html' },
+    });
+    const ok = jsonResponse({
+      elements: [{ lat: 35.682, lon: 139.768, tags: { name: '東京站', railway: 'station' } }],
+    });
+    const mock = mockFetch([
+      () => gateway,
+      () => htmlError,
+      () => ok,
+    ]);
+    const result = await lookupNearestStation(HOTEL, {
+      fetchFn: mock.fetchFn,
+      endpoints: ['https://a.test/api', 'https://b.test/api', 'https://c.test/api'],
+    });
+    expect(result.status).toBe('found');
+    expect(mock.calls.map((c) => c.url)).toEqual([
+      'https://a.test/api',
+      'https://b.test/api',
+      'https://c.test/api',
+    ]);
+  });
+
+  it('全部端點失敗回傳 unavailable（429/504 為 rate-limited，失敗不快取可重試）', async () => {
     for (const status of [429, 504]) {
       const cache = new MapCache();
-      const mock = mockFetch([() => new Response('busy', { status })]);
-      const first = await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, cache });
+      const failing = mockFetch(() => new Response('busy', { status }));
+      const first = await lookupNearestStation(HOTEL, {
+        fetchFn: failing.fetchFn,
+        endpoints: ENDPOINTS,
+        cache,
+      });
       expect(first).toEqual({ status: 'unavailable', reason: 'rate-limited' });
-      expect(mock.queries).toHaveLength(1);
+      expect(failing.calls).toHaveLength(2);
 
-      const recovered = mockFetch([
-        () => jsonResponse({ elements: [{ lat: 35.682, lon: 139.768, tags: { name: '東京站' } }] }),
-      ]);
-      const second = await lookupNearestStation(HOTEL, { fetchFn: recovered.fetchFn, cache });
+      const recovered = mockFetch(() =>
+        jsonResponse({ elements: [{ lat: 35.682, lon: 139.768, tags: { name: '東京站', railway: 'station' } }] }),
+      );
+      const second = await lookupNearestStation(HOTEL, {
+        fetchFn: recovered.fetchFn,
+        endpoints: ENDPOINTS,
+        cache,
+      });
       expect(second.status).toBe('found');
-      expect(recovered.queries).toHaveLength(1);
     }
   });
 
-  it('其他 HTTP 錯誤 → error；網路失敗 → network；格式錯誤 → error', async () => {
-    const http500 = mockFetch([() => new Response('boom', { status: 500 })]);
-    expect(await lookupNearestStation(HOTEL, { fetchFn: http500.fetchFn })).toEqual({
-      status: 'unavailable',
-      reason: 'error',
-    });
+  it('單一端點逾時 → timeout；網路失敗 → network；格式錯誤 → error', async () => {
+    const hanging = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      })) as typeof fetch;
+    expect(
+      await lookupNearestStation(HOTEL, { fetchFn: hanging, endpoints: [ENDPOINTS[0]!], timeoutMs: 10 }),
+    ).toEqual({ status: 'unavailable', reason: 'timeout' });
 
-    const network = mockFetch([
-      () => {
-        throw new TypeError('Failed to fetch');
-      },
-    ]);
-    expect(await lookupNearestStation(HOTEL, { fetchFn: network.fetchFn })).toEqual({
-      status: 'unavailable',
-      reason: 'network',
+    const network = mockFetch(() => {
+      throw new TypeError('Failed to fetch');
     });
+    expect(
+      await lookupNearestStation(HOTEL, {
+        fetchFn: network.fetchFn,
+        endpoints: [ENDPOINTS[0]!],
+        timeoutMs: 10,
+      }),
+    ).toEqual({ status: 'unavailable', reason: 'network' });
 
-    const badJson = mockFetch([() => jsonResponse({ nope: true })]);
-    expect(await lookupNearestStation(HOTEL, { fetchFn: badJson.fetchFn })).toEqual({
-      status: 'unavailable',
-      reason: 'error',
-    });
+    const badShape = mockFetch(() => jsonResponse({ nope: true }));
+    expect(
+      await lookupNearestStation(HOTEL, {
+        fetchFn: badShape.fetchFn,
+        endpoints: [ENDPOINTS[0]!],
+        timeoutMs: 10,
+      }),
+    ).toEqual({ status: 'unavailable', reason: 'error' });
   });
 
-  it('請求逾時 → 中止連線並回傳 timeout', async () => {
-    let aborted = false;
-    const hangingFetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
-      new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          aborted = true;
-          reject(new DOMException('Aborted', 'AbortError'));
-        });
-      })) as typeof fetch;
-
-    const result = await lookupNearestStation(HOTEL, { fetchFn: hangingFetch, timeoutMs: 10 });
-    expect(result).toEqual({ status: 'unavailable', reason: 'timeout' });
-    expect(aborted).toBe(true);
+  it('同時有捷運與火車時 findNearestStations 取最近捷運；只有無效座標時回傳 null', () => {
+    const nearest = findNearestStations(
+      [
+        { lat: 35.6812, lon: 139.7671, tags: { name: '超近火車站', railway: 'station' } },
+        { lat: 35.69, lon: 139.77, tags: { name: '較遠捷運站', railway: 'subway_entrance' } },
+      ],
+      HOTEL,
+    );
+    expect(nearest).toMatchObject({ name: '較遠捷運站', kind: 'metro' });
+    expect(findNearestStations([{ lat: 999, lon: 0, tags: { railway: 'station' } }], HOTEL)).toBeNull();
   });
 
   it('快取 key 依座標取到小數第 4 位', () => {

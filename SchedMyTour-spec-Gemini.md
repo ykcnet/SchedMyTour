@@ -312,7 +312,7 @@
 | 服務 | 用途 | 實作規範與限制 |
 |---|---|---|
 | OpenStreetMap Nominatim | 地點搜尋、座標帶入 | • 嚴格限制請求頻率（**≤ 1 次／秒**），搜尋框需實作防抖（Debounce **≥ 600 ms**）且不於每次按鍵即時觸發 autocomplete。<br>• 請求識別：瀏覽器無法自訂 `User-Agent`，依賴瀏覽器自動帶入的 `Referer`（GitHub Pages 網域）與標準 fetch 標頭，不得嘗試偽造 `User-Agent`。<br>• 快取已查詢結果。 |
-| OpenStreetMap Overpass | 周邊查詢（最近捷運站／火車站） | • 查詢參數：以住宿點為圓心、預設半徑 `5 km`、請求 timeout `15 秒`。<br>• 判定順序：先查捷運／地鐵站（`railway=station` 且 `station=subway`，或 `railway=subway_entrance`），取直線最近者；查無結果視為該城市無捷運，fallback 查火車站／主要車站（`railway=station` 或 `railway=halt`，排除 subway），半徑同為 `5 km`；皆無則顯示「無車站資料」。<br>• 查詢結果依座標快取於本機（座標取固定小數位作 key），避免重複查詢；遇到公共伺服器限流（HTTP 429/504）或逾時時優雅降級，並允許手動輸入車站名稱與距離。 |
+| OpenStreetMap Overpass | 周邊查詢（最近捷運站／火車站） | • 查詢參數：以住宿點為圓心、預設半徑 `5 km`、請求 timeout `15 秒`、端點間合計上限 `30 秒`；單一查詢取得半徑內站點與地鐵出入口（`railway~station|halt|subway_entrance`），由客戶端分類最近捷運站與火車站。<br>• 判定順序：有捷運／地鐵站（`railway=subway_entrance`，或 `railway=station` 且 `station=subway`）優先取直線最近者；查無結果才 fallback 最近火車站（`railway=station`／`halt` 且非 subway）；皆無則顯示「無車站資料」。<br>• 多重端點 fallback：依序嘗試官方 `overpass-api.de`、`overpass.kumi.systems`、`overpass.private.coffee`、`overpass.osm.jp`、`overpass.openstreetmap.ru`；單一端點回傳 HTTP 429／502／503／504、非 JSON（含 HTTP 200 的 HTML 錯誤頁）、逾時或網路錯誤即換下一個（502／503 視為伺服器忙碌或限流）。全部失敗才顯示無法取得車站資料（伺服器忙碌或限流／連線逾時／網路錯誤／服務錯誤），失敗不快取、可重試，並允許手動輸入車站名稱與距離。<br>• 查詢結果依座標快取於本機（座標取固定小數位作 key），避免重複查詢。 |
 | Leaflet + OSM 圖磚 | 地圖顯示 | • 畫面右下角依規定保留 OpenStreetMap 版權歸屬（Attribution）。 |
 | Google Maps、Google Flights、Skyscanner、Booking、Agoda 等 | 僅作為**外部連結**跳轉 | • 不呼叫任何 API，不需申請金鑰。 |
 

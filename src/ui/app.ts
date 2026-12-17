@@ -135,7 +135,7 @@ function getStationCache(): StationCache | undefined {
 function stationUnavailableText(reason: string): string {
   switch (reason) {
     case 'rate-limited':
-      return '伺服器限流';
+      return '伺服器忙碌或限流';
     case 'timeout':
       return '連線逾時';
     case 'network':

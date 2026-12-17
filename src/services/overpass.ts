@@ -1,9 +1,18 @@
 import { haversineKm, isValidCoord } from '../check/engine';
 import type { Coord } from '../model/types';
 
-export const OVERPASS_ENDPOINT = 'https://overpass-api.de/api/interpreter';
+/** 主要 Overpass 端點（官方）與備援鏡像；依序嘗試，全部失敗才降級 */
+export const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.osm.jp/api/interpreter',
+  'https://overpass.openstreetmap.ru/api/interpreter',
+] as const;
+export const OVERPASS_ENDPOINT = OVERPASS_ENDPOINTS[0];
 export const OVERPASS_RADIUS_M = 5000;
 export const OVERPASS_TIMEOUT_MS = 15000;
+export const OVERPASS_OVERALL_TIMEOUT_MS = 30000;
 
 export type StationKind = 'metro' | 'rail';
 
@@ -65,21 +74,15 @@ export class LocalStorageStationCache implements StationCache {
   }
 }
 
-export function buildMetroQuery(coord: Coord, radiusM: number = OVERPASS_RADIUS_M): string {
+/**
+ * 單一查詢取得半徑內所有軌道車站（站點、招呼站、地鐵出入口），
+ * 由客戶端依標籤分類最近捷運站與火車站，避免兩次請求。
+ */
+export function buildStationQuery(coord: Coord, radiusM: number = OVERPASS_RADIUS_M): string {
   return `[out:json][timeout:15];
 (
-  node(around:${radiusM},${coord.lat},${coord.lng})["railway"="station"]["station"="subway"];
-  way(around:${radiusM},${coord.lat},${coord.lng})["railway"="station"]["station"="subway"];
-  node(around:${radiusM},${coord.lat},${coord.lng})["railway"="subway_entrance"];
-);
-out center tags;`;
-}
-
-export function buildRailQuery(coord: Coord, radiusM: number = OVERPASS_RADIUS_M): string {
-  return `[out:json][timeout:15];
-(
-  node(around:${radiusM},${coord.lat},${coord.lng})["railway"~"^(station|halt)$"]["station"!="subway"];
-  way(around:${radiusM},${coord.lat},${coord.lng})["railway"~"^(station|halt)$"]["station"!="subway"];
+  node(around:${radiusM},${coord.lat},${coord.lng})["railway"~"^(station|halt|subway_entrance)$"];
+  way(around:${radiusM},${coord.lat},${coord.lng})["railway"~"^(station|halt)$"];
 );
 out center tags;`;
 }
@@ -95,9 +98,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseElements(data: unknown): OverpassElement[] | null {
-  if (!isRecord(data) || !Array.isArray(data.elements)) return null;
-  return data.elements.filter(isRecord) as OverpassElement[];
+export function classifyStationKind(element: OverpassElement): StationKind | null {
+  const railway = element.tags?.railway;
+  const station = element.tags?.station;
+  if (railway === 'subway_entrance') return 'metro';
+  if (railway === 'station') return station === 'subway' ? 'metro' : 'rail';
+  if (railway === 'halt') return 'rail';
+  return null;
 }
 
 function elementCoord(element: OverpassElement): Coord | null {
@@ -114,18 +121,28 @@ function elementCoord(element: OverpassElement): Coord | null {
   return null;
 }
 
-function findNearest(elements: OverpassElement[], coord: Coord, kind: StationKind): StationInfo | null {
-  let best: StationInfo | null = null;
+/** 分別找最近捷運站與最近火車站；規格優先序：有捷運站就用捷運站，否則才用火車站 */
+export function findNearestStations(
+  elements: OverpassElement[],
+  coord: Coord,
+): StationInfo | null {
+  let bestMetro: StationInfo | null = null;
+  let bestRail: StationInfo | null = null;
   for (const element of elements) {
+    const kind = classifyStationKind(element);
+    if (!kind) continue;
     const stationCoord = elementCoord(element);
     if (!stationCoord || !isValidCoord(stationCoord)) continue;
     const name = element.tags?.name?.trim() || '未命名車站';
     const distanceKm = haversineKm(coord, stationCoord);
-    if (!best || distanceKm < best.distanceKm) {
-      best = { name, distanceKm, kind };
+    const candidate = { name, distanceKm, kind };
+    if (kind === 'metro') {
+      if (!bestMetro || distanceKm < bestMetro.distanceKm) bestMetro = candidate;
+    } else if (!bestRail || distanceKm < bestRail.distanceKm) {
+      bestRail = candidate;
     }
   }
-  return best;
+  return bestMetro ?? bestRail;
 }
 
 type QueryOutcome =
@@ -135,8 +152,14 @@ type QueryOutcome =
 export interface StationLookupOptions {
   fetchFn?: typeof fetch;
   cache?: StationCache;
+  /** 單一端點（測試或自訂用）；有值時取代 endpoints 清單 */
   endpoint?: string;
+  /** 自訂端點清單，依序嘗試 */
+  endpoints?: readonly string[];
+  /** 單一端點請求逾時（毫秒），預設 15000 */
   timeoutMs?: number;
+  /** 全部端點合計上限（毫秒），預設 30000 */
+  overallTimeoutMs?: number;
   radiusM?: number;
 }
 
@@ -147,7 +170,7 @@ async function queryOverpass(
   timeoutMs: number,
 ): Promise<QueryOutcome> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
     const response = await fetchFn(endpoint, {
       method: 'POST',
@@ -155,18 +178,24 @@ async function queryOverpass(
       body: `data=${encodeURIComponent(query)}`,
       signal: controller.signal,
     });
-    if (response.status === 429 || response.status === 504) {
+    if (response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504) {
       return { ok: false, result: { status: 'unavailable', reason: 'rate-limited' } };
     }
     if (!response.ok) {
       return { ok: false, result: { status: 'unavailable', reason: 'error' } };
     }
-    const data: unknown = await response.json();
-    const elements = parseElements(data);
-    if (!elements) {
+    const text = await response.text();
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // 鏡像有時以 HTTP 200 回傳 HTML 錯誤頁（資料庫維護等），視為該端點失敗
       return { ok: false, result: { status: 'unavailable', reason: 'error' } };
     }
-    return { ok: true, elements };
+    if (!isRecord(data) || !Array.isArray(data.elements)) {
+      return { ok: false, result: { status: 'unavailable', reason: 'error' } };
+    }
+    return { ok: true, elements: data.elements.filter(isRecord) as OverpassElement[] };
   } catch (error) {
     const name =
       typeof error === 'object' && error !== null && 'name' in error
@@ -182,9 +211,10 @@ async function queryOverpass(
 }
 
 /**
- * 查詢住宿座標最近的捷運／地鐵站（5 km 內），查無結果時 fallback 火車站；
- * 仍查無 → none；429／504／逾時／網路錯誤 → unavailable（不快取，可重試）。
- * 查詢成功（found／none）依座標快取於本機。
+ * 查詢住宿座標最近的軌道車站（半徑 5 km）：
+ * 先找捷運／地鐵站，查無結果才 fallback 火車站；皆無 → none。
+ * 依序嘗試多個 Overpass 端點，單一端點逾時／限流／回傳錯誤頁／網路錯誤時換下一個；
+ * 全部失敗 → unavailable（不快取，可重試）。found／none 依座標快取於本機。
  */
 export async function lookupNearestStation(
   coord: Coord,
@@ -200,29 +230,34 @@ export async function lookupNearestStation(
   }
 
   const fetchFn = options.fetchFn ?? fetch;
-  const endpoint = options.endpoint ?? OVERPASS_ENDPOINT;
+  const endpoints =
+    options.endpoints ?? (options.endpoint ? [options.endpoint] : [...OVERPASS_ENDPOINTS]);
   const timeoutMs = options.timeoutMs ?? OVERPASS_TIMEOUT_MS;
+  const overallDeadline = Date.now() + (options.overallTimeoutMs ?? OVERPASS_OVERALL_TIMEOUT_MS);
   const radiusM = options.radiusM ?? OVERPASS_RADIUS_M;
+  const query = buildStationQuery(coord, radiusM);
 
-  const metro = await queryOverpass(buildMetroQuery(coord, radiusM), fetchFn, endpoint, timeoutMs);
-  if (!metro.ok) return metro.result;
-  const metroStation = findNearest(metro.elements, coord, 'metro');
-  if (metroStation) {
-    const result: StationLookupResult = { status: 'found', station: metroStation };
+  let lastFailure: Extract<StationLookupResult, { status: 'unavailable' }> = {
+    status: 'unavailable',
+    reason: 'error',
+  };
+
+  for (const endpoint of endpoints) {
+    const remaining = overallDeadline - Date.now();
+    if (remaining <= 0) {
+      lastFailure = { status: 'unavailable', reason: 'timeout' };
+      break;
+    }
+    const outcome = await queryOverpass(query, fetchFn, endpoint, Math.min(timeoutMs, remaining));
+    if (!outcome.ok) {
+      lastFailure = outcome.result;
+      continue;
+    }
+    const station = findNearestStations(outcome.elements, coord);
+    const result: StationLookupResult = station ? { status: 'found', station } : { status: 'none' };
     cache?.set(key, result);
     return result;
   }
 
-  const rail = await queryOverpass(buildRailQuery(coord, radiusM), fetchFn, endpoint, timeoutMs);
-  if (!rail.ok) return rail.result;
-  const railStation = findNearest(rail.elements, coord, 'rail');
-  if (railStation) {
-    const result: StationLookupResult = { status: 'found', station: railStation };
-    cache?.set(key, result);
-    return result;
-  }
-
-  const result: StationLookupResult = { status: 'none' };
-  cache?.set(key, result);
-  return result;
+  return lastFailure;
 }
