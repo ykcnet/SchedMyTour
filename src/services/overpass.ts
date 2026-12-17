@@ -1,4 +1,5 @@
 import { haversineKm, isValidCoord } from '../check/engine';
+import { roundDistanceKm } from '../model/distance';
 import type { Coord } from '../model/types';
 
 /**
@@ -153,18 +154,30 @@ export function findNearestStations(
 ): StationInfo | null {
   let bestMetro: StationInfo | null = null;
   let bestRail: StationInfo | null = null;
+  let bestMetroRaw = Number.POSITIVE_INFINITY;
+  let bestRailRaw = Number.POSITIVE_INFINITY;
   for (const element of elements) {
     const kind = classifyStationKind(element);
     if (!kind) continue;
     const stationCoord = elementCoord(element);
     if (!stationCoord || !isValidCoord(stationCoord)) continue;
     const name = element.tags?.name?.trim() || '未命名車站';
-    const distanceKm = haversineKm(coord, stationCoord);
-    const candidate: StationInfo = { name, distanceKm, kind, coord: stationCoord };
+    // 以未四捨五入的距離比較最近者，儲存的距離四捨五入到小數 2 位
+    const rawDistanceKm = haversineKm(coord, stationCoord);
+    const candidate: StationInfo = {
+      name,
+      distanceKm: roundDistanceKm(rawDistanceKm),
+      kind,
+      coord: stationCoord,
+    };
     if (kind === 'metro') {
-      if (!bestMetro || distanceKm < bestMetro.distanceKm) bestMetro = candidate;
-    } else if (!bestRail || distanceKm < bestRail.distanceKm) {
+      if (!bestMetro || rawDistanceKm < bestMetroRaw) {
+        bestMetro = candidate;
+        bestMetroRaw = rawDistanceKm;
+      }
+    } else if (!bestRail || rawDistanceKm < bestRailRaw) {
       bestRail = candidate;
+      bestRailRaw = rawDistanceKm;
     }
   }
   return bestMetro ?? bestRail;

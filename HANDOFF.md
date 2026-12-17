@@ -110,6 +110,7 @@
   - `NearestStation` 新增可選 `coord`（自動查詢取得）；Overpass 查詢成功後由 `handleAutoQueryStation` 直接呼叫 `setLodgingStation` 寫入 `lodging.nearestStation` 並存檔（重新整理仍保留）；`buildLodgingUpdate` 保留自動查詢的 kind／coord（未改車站欄位時保留，改了就視為手動輸入）。
   - 住宿表單欄位改為「最近車站名稱」「最近車站直線距離（km）」，新增「自動查詢帶入」按鈕（以表單目前緯經度查詢並填入欄位，儲存後生效；查無資料可自行輸入）；卡片移除舊的暫存查詢結果 `stationLookups`，改顯示已儲存的最近車站（類型＋距離）。
   - 步驟 5：每段資訊列顯示最近車站（名稱、類型、距住宿 km），Leaflet 地圖以紫色標記最近車站；步驟 8 總覽住宿資訊也顯示最近車站。
+  - 直線距離統一四捨五入到小數點後 2 位（`src/model/distance.ts` 的 `roundDistanceKm`；Overpass 先用未四捨五入距離比較最近站，儲存／手動輸入／自動帶入欄位皆取 2 位）。
   - 測試：24 files、249 tests passed；`smoke` 新增 mock Overpass 查詢並驗證「已查到並儲存最近車站」、步驟 5 顯示與重新整理後仍保留。
 
 ## 下一步（使用者操作）

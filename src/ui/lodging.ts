@@ -1,3 +1,4 @@
+import { roundDistanceKm } from '../model/distance';
 import { newId } from '../model/factories';
 import type { Coord, Lodging, LodgingPricing, NearestStation, StationKind, Trip } from '../model/types';
 
@@ -78,10 +79,11 @@ export function buildLodgingUpdate(
   if (stationName !== '') {
     const distText = clean(input.stationDistanceKm);
     if (distText === '') throw new Error('已填最近車站名稱，請填寫直線距離');
-    const distanceKm = Number(distText);
-    if (!Number.isFinite(distanceKm) || distanceKm < 0) {
+    const rawDistanceKm = Number(distText);
+    if (!Number.isFinite(rawDistanceKm) || rawDistanceKm < 0) {
       throw new Error('車站直線距離必須是非負數字');
     }
+    const distanceKm = roundDistanceKm(rawDistanceKm);
     const sameAsExisting =
       existing?.nearestStation != null &&
       existing.nearestStation.name === stationName &&
@@ -132,11 +134,14 @@ export function setLodgingStation(
   const segment = trip.segments.find((s) => s.id === segmentId);
   if (!segment) throw new Error('找不到對應的段');
   if (!segment.lodging) throw new Error('此段尚未填寫住宿');
+  const normalized = station
+    ? { ...station, distanceKm: roundDistanceKm(station.distanceKm) }
+    : null;
   return {
     ...trip,
     segments: trip.segments.map((s) =>
       s.id === segmentId
-        ? { ...s, lodging: { ...s.lodging!, nearestStation: station } }
+        ? { ...s, lodging: { ...s.lodging!, nearestStation: normalized } }
         : s,
     ),
     updatedAt: now.toISOString(),

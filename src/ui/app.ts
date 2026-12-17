@@ -1473,7 +1473,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       if (result.status === 'found') {
         const station = result.station;
         nameInput.value = station.name;
-        distInput.value = String(station.distanceKm);
+        distInput.value = station.distanceKm.toFixed(2);
         autoStationKind = station.kind;
         autoStationCoord = station.coord;
         autoStationName = station.name;

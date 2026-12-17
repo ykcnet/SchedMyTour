@@ -102,6 +102,14 @@ describe('住宿表單更新', () => {
     });
     expect(validateExportFile(buildExportFile([manual])).ok).toBe(true);
 
+    // 距離四捨五入到小數點後 2 位
+    const rounded = buildLodgingUpdate(
+      trip,
+      seg.id,
+      inputOf({ stationName: '東京站', stationDistanceKm: '0.126' }),
+    );
+    expect(rounded.segments[0]!.lodging!.nearestStation!.distanceKm).toBe(0.13);
+
     const cleared = buildLodgingUpdate(manual, seg.id, inputOf());
     expect(cleared.segments[0]!.lodging!.nearestStation).toBeNull();
   });

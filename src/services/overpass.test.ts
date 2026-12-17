@@ -193,7 +193,9 @@ describe('Overpass 最近車站查詢', () => {
     expect(result.status).toBe('found');
     if (result.status === 'found') {
       expect(result.station).toMatchObject({ name: '出口', kind: 'metro' });
-      expect(result.station.distanceKm).toBeCloseTo(haversineKm(HOTEL, { lat: 35.6811, lng: 139.767 }), 6);
+      expect(result.station.distanceKm).toBe(
+        Math.round(haversineKm(HOTEL, { lat: 35.6811, lng: 139.767 }) * 100) / 100,
+      );
     }
     expect(mock.calls).toHaveLength(1);
     expect(mock.calls[0]!.url).toBe(ENDPOINTS[0]);
@@ -216,7 +218,10 @@ describe('Overpass 最近車站查詢', () => {
     expect(result.status).toBe('found');
     if (result.status === 'found') {
       expect(result.station).toMatchObject({ name: '京都站', kind: 'rail' });
-      expect(result.station.distanceKm).toBeGreaterThan(0);
+      expect(result.station.distanceKm).toBe(
+        Math.round(haversineKm({ lat: 34.986, lng: 135.759 }, { lat: 34.9858, lng: 135.7588 }) * 100) / 100,
+      );
+      expect(result.station.coord).toEqual({ lat: 34.9858, lng: 135.7588 });
     }
     expect(mock.calls).toHaveLength(1);
   });
