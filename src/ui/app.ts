@@ -45,6 +45,7 @@ import {
   type ImportResolution,
 } from '../storage/export';
 import { buildDayTripUpsert, DAYTRIP_MODE_LABELS, removeDayTrip, type DayTripFormInput } from './dayTrip';
+import { planCheckNavigation } from './checkNav';
 import { el, type ElProps } from './dom';
 import { downloadText, exportFileName } from './files';
 import {
@@ -171,6 +172,7 @@ interface AppState {
   importPreview: (ParsedImport & { segmentId: string }) | null;
   placeSearch: PlaceSearchState | null;
   dayTripForm: { segmentId: string; date: string } | null;
+  checkFilter: 'all' | 'error' | 'warning' | 'info';
   importPending: ImportPending | null;
   importErrors: string[];
 }
@@ -224,11 +226,33 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     importPreview: null,
     placeSearch: null,
     dayTripForm: null,
+    checkFilter: 'all',
     importPending: null,
     importErrors: [],
   };
 
   let activeMaps: L.Map[] = [];
+  let pendingFocusSelector: string | null = null;
+
+  function applyPendingFocus(): void {
+    if (!pendingFocusSelector) return;
+    const selector = pendingFocusSelector;
+    pendingFocusSelector = null;
+    const target = root.querySelector<HTMLElement>(selector);
+    if (!target) return;
+    target.scrollIntoView({ block: 'center' });
+    if (target.matches('input, select, textarea')) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+    const field = target.querySelector<HTMLElement>('input:not([type="hidden"]), select, textarea');
+    if (field) {
+      field.focus({ preventScroll: true });
+    } else {
+      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    }
+  }
 
   function disposeMaps(): void {
     for (const map of activeMaps) {
@@ -311,6 +335,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ),
     );
     if (trip && state.step === 5) initStep5Maps(trip);
+    applyPendingFocus();
   }
 
   function exportAll(): void {
@@ -686,7 +711,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     else if (state.step === 4) content = renderStep4(trip);
     else if (state.step === 5) content = renderStep5(trip);
     else if (state.step === 6) content = renderStep6(trip);
-    else if (state.step === 7) content = renderCheckPreview(trip);
+    else if (state.step === 7) content = renderStep7(trip);
     else content = renderPlaceholder(state.step);
 
     return el(
@@ -1834,7 +1859,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     for (const date of dates) children.push(renderDayBox(trip, segment, date));
     children.push(renderCandidatePool(trip, segment));
 
-    return el('article', { class: 'card place-card' }, ...children);
+    return el('article', { class: 'card place-card', dataset: { placeCard: segment.id } }, ...children);
   }
 
   function renderDayBox(trip: Trip, segment: Segment, date: string): HTMLElement {
@@ -1846,7 +1871,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
     const box = el(
       'div',
-      { class: 'day-box' },
+      { class: 'day-box', dataset: { dayDate: date, daySegment: segment.id } },
       el(
         'div',
         { class: 'day-head' },
@@ -2500,45 +2525,115 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     );
   }
 
-  function renderCheckPreview(trip: Trip): HTMLElement {
+  function handleResultJump(result: CheckResult): void {
+    const plan = planCheckNavigation(result);
+    state.step = plan.step;
+    state.editingTransferId = plan.editingTransferId ?? null;
+    state.editingLodgingSegmentId = plan.editingLodgingSegmentId ?? null;
+    state.addingPlaceSegmentId = null;
+    state.editingPlaceId = plan.editingPlaceId ?? null;
+    state.importSegmentId = null;
+    state.importPreview = null;
+    state.dayTripForm = null;
+    state.placeSearch = null;
+    clearMessages();
+    pendingFocusSelector = plan.focusSelector ?? null;
+    render();
+  }
+
+  function renderStep7(trip: Trip): HTMLElement {
     const results = runChecks(trip);
-    const sevText: Record<CheckResult['severity'], string> = {
-      error: '錯誤',
-      warning: '警告',
-      info: '提醒',
+    const counts = {
+      error: results.filter((r) => r.severity === 'error').length,
+      warning: results.filter((r) => r.severity === 'warning').length,
+      info: results.filter((r) => r.severity === 'info').length,
     };
-    const list =
-      results.length === 0
-        ? el('p', {}, '目前沒有檢查結果。')
-        : el(
-            'ul',
-            { class: 'result-list' },
-            ...results.map((result) =>
-              el(
-                'li',
-                { class: `result-item sev-${result.severity}` },
+    const filter = state.checkFilter;
+    const filterDefs: Array<[typeof filter, string]> = [
+      ['all', `全部（${results.length}）`],
+      ['error', `錯誤（${counts.error}）`],
+      ['warning', `警告（${counts.warning}）`],
+      ['info', `提醒（${counts.info}）`],
+    ];
+    const filterBar = el(
+      'div',
+      { class: 'filter-bar', role: 'group', 'aria-label': '依嚴重程度篩選' },
+      ...filterDefs.map(([value, label]) =>
+        el(
+          'button',
+          {
+            type: 'button',
+            class: `btn btn-sm${filter === value ? ' is-active' : ''}`,
+            onclick: () => {
+              state.checkFilter = value;
+              render();
+            },
+          },
+          label,
+        ),
+      ),
+    );
+
+    const groups: Array<{
+      severity: CheckResult['severity'];
+      title: string;
+      items: CheckResult[];
+    }> = [
+      { severity: 'error', title: '錯誤', items: results.filter((r) => r.severity === 'error') },
+      { severity: 'warning', title: '警告', items: results.filter((r) => r.severity === 'warning') },
+      { severity: 'info', title: '提醒（人工確認）', items: results.filter((r) => r.severity === 'info') },
+    ];
+    const shown = groups.filter((group) => filter === 'all' || group.severity === filter);
+
+    const sections = shown.map((group) =>
+      el(
+        'div',
+        { class: 'check-group' },
+        el('h3', { class: `check-group-title sev-${group.severity}` }, `${group.title}（${group.items.length}）`),
+        group.items.length === 0
+          ? el('p', { class: 'meta' }, '此分類目前沒有項目。')
+          : el(
+              'ul',
+              { class: 'result-list' },
+              ...group.items.map((result) =>
                 el(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'result-btn',
-                    onclick: () => {
-                      state.step = Math.min(8, Math.max(2, result.step));
-                      render();
+                  'li',
+                  { class: `result-item sev-${result.severity}` },
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'result-btn',
+                      onclick: () => handleResultJump(result),
                     },
-                  },
-                  el('span', { class: `badge sev-${result.severity}` }, `${result.code} ${sevText[result.severity]}`),
-                  el('span', {}, result.message),
+                    el('span', { class: `badge sev-${result.severity}` }, result.code),
+                    el('span', { class: 'result-message' }, result.message),
+                    el('span', { class: 'result-jump' }, `步驟 ${result.step} ›`),
+                  ),
                 ),
               ),
             ),
-          );
+      ),
+    );
+
     return el(
       'section',
-      { class: 'card' },
+      { class: 'card check-card' },
       el('h2', {}, '步驟 7：檢查'),
-      el('p', { class: 'meta' }, '檢查引擎已接上（唯讀預覽）；完整檢查頁與編輯跳轉於後續任務完成。'),
-      list,
+      el(
+        'p',
+        { class: 'meta' },
+        '自動檢查 C1–C6 與人工提醒 R1–R2；點擊任一結果會跳到對應步驟並開啟可編輯的欄位，步驟列狀態也會即時更新。',
+      ),
+      el(
+        'div',
+        { class: 'check-summary' },
+        el('span', { class: 'badge sev-error' }, `錯誤 ${counts.error}`),
+        el('span', { class: 'badge sev-warning' }, `警告 ${counts.warning}`),
+        el('span', { class: 'badge sev-info' }, `提醒 ${counts.info}`),
+      ),
+      filterBar,
+      ...sections,
     );
   }
 
@@ -2559,7 +2654,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const textInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
       el('input', { type: 'text', name, value, ...extra });
 
-    const segList = el('div', { class: 'seg-list' });
+    const segList = el('div', { class: 'seg-list', dataset: { segmentsSection: 'true' } });
 
     interface SegmentCardValues {
       id: string;

@@ -712,3 +712,61 @@ a.btn {
   padding: 0.25rem 0.45rem;
   font-size: 0.85rem;
 }
+
+.check-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.filter-bar .btn.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  font-weight: 700;
+}
+
+.check-group {
+  margin-top: 1rem;
+}
+
+.check-group-title {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.check-group-title.sev-error {
+  color: var(--danger);
+}
+
+.check-group-title.sev-warning {
+  color: var(--warn);
+}
+
+.check-group-title.sev-info {
+  color: var(--info);
+}
+
+.result-btn {
+  align-items: center;
+}
+
+.result-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.result-jump {
+  flex: none;
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+}

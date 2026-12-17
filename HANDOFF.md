@@ -1,6 +1,6 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T9 完成（步驟 1–6 可用）
+> 更新：2026-12-17｜T1–T10 完成（步驟 1–7 可用，剩步驟 8 輸出與 T12 實測）
 
 ## 目前狀態
 
@@ -46,12 +46,16 @@
   - `src/ui/app.ts` 步驟 6：每段每日路段清單（起訖、直線 km、粗估分鐘、估算／實填標示、Google Maps 路線連結、實際搭乘時間輸入＋儲存／清除）、每日交通合計（實填優先、估算段數）；無景點日只提示到步驟 5 分配。
   - 測試：18 files、191 tests passed。
 
+- [已做] **T10 檢查頁完整 UI（步驟 7）**：
+  - `src/ui/checkNav.ts`：`planCheckNavigation(result)` 將每條檢查結果映射到步驟、要開啟的表單與要聚焦的欄位選擇器（C1／C5 住宿 → 步驟 4 住宿表單；Transfer 相關 → 步驟 3 表單；C5 匯率／總預算 → 步驟 2 對應欄位；C2 段區間 → 段列表；步驟 5 有 placeId → 編輯景點表單；否則依日期／段捲動到當日區塊／段卡片）。
+  - `src/ui/app.ts` 步驟 7：嚴重程度摘要、篩選按鈕（全部／錯誤／警告／提醒）、分組清單，點擊結果執行跳轉並開啟表單、捲動與聚焦欄位；對應表單／卡片加上 `data-*` 標記供定位。
+  - 測試：19 files、199 tests passed。
+
 ## 下一步（依序）
 
-1. **T10 檢查頁完整 UI**：嚴重度分組／篩選、點擊跳轉到對應步驟（目前步驟 7 已有唯讀清單與點擊跳步驟，但尚未分組／篩選）。
-2. **T11 總覽與輸出**：離線每日檢視、ICS、Markdown、列印 PDF（步驟 8）。
-3. **T12 手機安裝與離線實測**。
-4. 建議先 `npm run dev` 手動走一遍步驟 1–6（本環境無瀏覽器自動化工具，UI 與 Leaflet 地圖僅經型別檢查、build 與純函式測試；Nominatim／Overpass／Google Maps 連結未在真實網路實測）。
+1. **T11 總覽與輸出（步驟 8）**：離線每日檢視（景點順序、交通時間、住宿聯絡資訊、Google Maps 導覽連結）、ICS、Markdown、列印 PDF（`@media print`）。
+2. **T12 手機安裝與離線實測**（含 Service Worker 圖磚快取、GitHub Pages 遠端部署）。
+3. 建議先 `npm run dev` 手動走一遍步驟 1–7（本環境無瀏覽器自動化工具，UI／Leaflet／聚焦跳轉僅經型別檢查、build 與純函式測試；Nominatim／Overpass／Google Maps 連結未在真實網路實測）。
 
 ## [待決]
 
@@ -121,7 +125,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：18 files、191 tests passed（2026-12-17，含 T9）。
+- [證據] `npx vitest run`：19 files、199 tests passed（2026-12-17，含 T10）。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [限制] 尚無瀏覽器 DOM 實測與手機實機驗證。
