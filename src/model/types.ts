@@ -70,6 +70,10 @@ export interface Place {
   tags?: string[];
   /** 前往下一個景點的實填交通時間（分鐘） */
   actualTravelToNextMinutes?: number | null;
+  /** 住宿／當日往返中心點 → 當日第一個景點的實填交通時間（分鐘） */
+  actualTravelFromAnchorMinutes?: number | null;
+  /** 當日最後一個景點 → 住宿／當日往返中心點的實填交通時間（分鐘） */
+  actualTravelToAnchorMinutes?: number | null;
 }
 
 export interface DayTrip {

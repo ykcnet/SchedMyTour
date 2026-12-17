@@ -463,8 +463,18 @@ function checkC3(trip: Trip): CheckResult[] {
       let center: Coord | null = null;
       let limit = segRadius;
       let centerLabel = '';
+      if (dayTrip && !isValidCoord(dayTrip.centerCoord)) {
+        out.push(
+          warning('C3', 5, `當日往返中心「${dayTrip.centerName}」座標無效，無法檢查景點「${place.name}」的距離`, {
+            segmentId: seg.id,
+            placeId: place.id,
+            date: assignedDate,
+          }),
+        );
+        continue;
+      }
       if (dayTrip) {
-        center = isValidCoord(dayTrip.centerCoord) ? dayTrip.centerCoord : null;
+        center = dayTrip.centerCoord;
         limit = isPositiveNumber(dayTrip.radiusKm) ? dayTrip.radiusKm : DEFAULT_DAYTRIP_RADIUS_KM;
         centerLabel = `當日往返中心「${dayTrip.centerName}」`;
       } else if (seg.lodging && isValidCoord(seg.lodging.coord)) {
@@ -514,12 +524,13 @@ function checkC4(trip: Trip): CheckResult[] {
         .filter((p) => p.assignedDate === date)
         .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
 
-      const anchorCoord: Coord | null =
-        dayTrip && isValidCoord(dayTrip.centerCoord)
+      const anchorCoord: Coord | null = dayTrip
+        ? isValidCoord(dayTrip.centerCoord)
           ? dayTrip.centerCoord
-          : seg.lodging && isValidCoord(seg.lodging.coord)
-            ? seg.lodging.coord
-            : null;
+          : null
+        : seg.lodging && isValidCoord(seg.lodging.coord)
+          ? seg.lodging.coord
+          : null;
 
       let total = 0;
       let missingStay = 0;
@@ -527,7 +538,7 @@ function checkC4(trip: Trip): CheckResult[] {
       if (anchorCoord && places.length > 0) {
         const first = places[0]!;
         if (isValidCoord(first.coord)) {
-          total += estimateTravelMinutes(haversineKm(anchorCoord, first.coord));
+          total += legMinutes(anchorCoord, first.coord, first.actualTravelFromAnchorMinutes);
         }
       }
 
@@ -549,7 +560,7 @@ function checkC4(trip: Trip): CheckResult[] {
       if (anchorCoord && places.length > 0) {
         const last = places[places.length - 1]!;
         if (isValidCoord(last.coord)) {
-          total += estimateTravelMinutes(haversineKm(last.coord, anchorCoord));
+          total += legMinutes(last.coord, anchorCoord, last.actualTravelToAnchorMinutes);
         }
       }
 
@@ -724,12 +735,13 @@ function estimateDayArrivals(trip: Trip, seg: Segment, date: LocalDate): Map<str
   let cursor: number | null = minutesOfTime(startTime);
 
   const dayTrip = seg.dayTrips.find((d) => d.date === date);
-  const anchorCoord: Coord | null =
-    dayTrip && isValidCoord(dayTrip.centerCoord)
+  const anchorCoord: Coord | null = dayTrip
+    ? isValidCoord(dayTrip.centerCoord)
       ? dayTrip.centerCoord
-      : seg.lodging && isValidCoord(seg.lodging.coord)
-        ? seg.lodging.coord
-        : null;
+      : null
+    : seg.lodging && isValidCoord(seg.lodging.coord)
+      ? seg.lodging.coord
+      : null;
   const places = sortedDayPlaces(seg, date);
 
   for (let i = 0; i < places.length; i++) {
@@ -738,7 +750,7 @@ function estimateDayArrivals(trip: Trip, seg: Segment, date: LocalDate): Map<str
       let travel = 0;
       if (i === 0) {
         if (anchorCoord && isValidCoord(place.coord)) {
-          travel = estimateTravelMinutes(haversineKm(anchorCoord, place.coord));
+          travel = legMinutes(anchorCoord, place.coord, place.actualTravelFromAnchorMinutes);
         }
       } else {
         const prev = places[i - 1]!;
@@ -838,19 +850,11 @@ function checkC6(trip: Trip): CheckResult[] {
   return out;
 }
 
-function reminders(trip: Trip): CheckResult[] {
-  const out: CheckResult[] = [];
-  if (trip.segments.length > 0) {
-    out.push(
-      info('R1', 3, '抵達日與離開日請自行確認已預留足夠的機場／車站往返與寄放行李時間。', {}),
-    );
-  }
-  if (trip.segments.some((s) => s.dayTrips.length > 0)) {
-    out.push(
-      info('R2', 5, '當日往返日請自行確認末班車時間，以及長途來回交通是否過度壓縮當地遊玩時間。', {}),
-    );
-  }
-  return out;
+function reminders(): CheckResult[] {
+  return [
+    info('R1', 3, '抵達日與離開日請自行確認已預留足夠的機場／車站往返與寄放行李時間。', {}),
+    info('R2', 5, '當日往返日請自行確認末班車時間，以及長途來回交通是否過度壓縮當地遊玩時間。', {}),
+  ];
 }
 
 export function runChecks(trip: Trip): CheckResult[] {
@@ -861,6 +865,6 @@ export function runChecks(trip: Trip): CheckResult[] {
     ...checkC4(trip),
     ...checkC5(trip),
     ...checkC6(trip),
-    ...reminders(trip),
+    ...reminders(),
   ];
 }

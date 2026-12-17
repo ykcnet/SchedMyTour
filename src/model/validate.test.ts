@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeTrip } from '../test/fixtures';
 import { buildExportFile, serializeExportFile } from '../storage/export';
-import { createTrip } from './factories';
+import { createDayTrip, createTrip } from './factories';
 import { parseExportJson, SCHEMA_VERSION, validateExportFile } from './validate';
 
 function exportOf(...trips: ReturnType<typeof makeTrip>[]) {
@@ -64,9 +64,14 @@ describe('JSON 匯入驗證', () => {
     trip.exchangeRates = { jpy: 0.215 };
     expect(errorsOf(exportOf(trip)).join('\n')).toContain('幣別代碼必須是三碼大寫');
 
+    // 匯率 0 或負數依規格 3.7 視為未填，不阻擋匯入，由 C5 提示
     const zeroRate = makeTrip();
     zeroRate.exchangeRates = { JPY: 0 };
-    expect(errorsOf(exportOf(zeroRate)).join('\n')).toContain('匯率必須是大於 0');
+    expect(errorsOf(exportOf(zeroRate))).toEqual([]);
+
+    const negativeRate = makeTrip();
+    negativeRate.exchangeRates = { JPY: -0.5 };
+    expect(errorsOf(exportOf(negativeRate))).toEqual([]);
 
     const badMoney = makeTrip();
     badMoney.segments[0]!.lodging!.pricing = { mode: 'perNight', amount: -1, currency: 'TWD' };
@@ -121,6 +126,52 @@ describe('JSON 匯入驗證', () => {
     const badOutbound = makeTrip();
     badOutbound.transfers[0]!.fromSegmentId = badOutbound.segments[0]!.id;
     expect(errorsOf(exportOf(badOutbound)).join('\n')).toContain('去程節點的 fromSegmentId 必須為 null');
+  });
+
+  it('拒絕段之間的日期缺口、重疊與未覆蓋總區間', () => {
+    const gap = makeTrip();
+    gap.segments[0]!.endDate = '2026-04-03';
+    expect(errorsOf(exportOf(gap)).join('\n')).toContain('段之間有日期缺口');
+
+    const overlap = makeTrip();
+    overlap.segments[1]!.startDate = '2026-04-03';
+    expect(errorsOf(exportOf(overlap)).join('\n')).toContain('段之間日期重疊');
+
+    const notCovered = makeTrip();
+    notCovered.segments[1]!.endDate = '2026-04-04';
+    expect(errorsOf(exportOf(notCovered)).join('\n')).toContain('段日期必須 startDate 早於 endDate');
+
+    const lateStart = makeTrip();
+    lateStart.segments[0]!.startDate = '2026-04-02';
+    lateStart.transfers = [];
+    expect(errorsOf(exportOf(lateStart)).join('\n')).toContain('第 1 段起始日必須等於行程起始日');
+  });
+
+  it('拒絕同一天重複的當日往返設定', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    for (let i = 0; i < 2; i++) {
+      seg.dayTrips.push(
+        createDayTrip({
+          segmentId: seg.id,
+          date: '2026-04-02',
+          mode: 'train',
+          centerName: '鎌倉站',
+          centerCoord: { lat: 35.3192, lng: 139.5504 },
+        }),
+      );
+    }
+    expect(errorsOf(exportOf(trip)).join('\n')).toContain('同一天只能有一筆當日往返設定');
+  });
+
+  it('拒絕同一天 order 重複或未從 1 連號', () => {
+    const duplicate = makeTrip();
+    duplicate.segments[0]!.places[1]!.order = 1;
+    expect(errorsOf(exportOf(duplicate)).join('\n')).toContain('order 必須由 1 起連續且不重複');
+
+    const hole = makeTrip();
+    hole.segments[0]!.places[1]!.order = 3;
+    expect(errorsOf(exportOf(hole)).join('\n')).toContain('order 必須由 1 起連續且不重複');
   });
 
   it('拒絕錯誤的 Transfer 節點模式與時區格式', () => {

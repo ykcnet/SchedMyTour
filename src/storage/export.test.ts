@@ -50,14 +50,46 @@ describe('JSON 匯出、衝突與合併', () => {
     expect(merged.some((t) => t.name === '其他')).toBe(true);
   });
 
-  it('saveAsNew 全部重新產生 id 後附加', () => {
+  it('saveAsNew 全部重新產生 id 後附加；同名時自動加序號', () => {
     const existing = makeTrip();
     const incoming = makeTrip();
     const merged = applyImport([existing], [incoming], 'saveAsNew', new Date('2026-06-01T00:00:00Z'));
     expect(merged).toHaveLength(2);
     expect(merged[0]).toEqual(existing);
     expect(merged[1]!.id).not.toBe(incoming.id);
-    expect(merged[1]!.name).toBe(incoming.name);
+    expect(merged[1]!.name).toBe(`${incoming.name}（1）`);
     expect(merged[1]!.segments[0]!.id).not.toBe(incoming.segments[0]!.id);
+
+    const fresh = makeTrip();
+    fresh.name = '沒有衝突';
+    const merged2 = applyImport([existing], [fresh], 'saveAsNew');
+    expect(merged2[1]!.name).toBe('沒有衝突');
+  });
+
+  it('overwrite 只取代一筆同名行程，不影響其他同名資料', () => {
+    const a = makeTrip();
+    const b = makeTrip();
+    a.name = '同名';
+    b.name = '同名';
+    const incoming = makeTrip();
+    incoming.name = '同名';
+    incoming.travelers = 7;
+    const merged = applyImport([a, b], [incoming], 'overwrite');
+    expect(merged.filter((t) => t.name === '同名')).toHaveLength(2);
+    expect(merged.some((t) => t.travelers === 7)).toBe(true);
+    expect(merged.some((t) => t.id === a.id)).toBe(false);
+    expect(merged.some((t) => t.id === b.id)).toBe(true);
+  });
+
+  it('先用 saveAsNew 再 overwrite 同名不會一次刪掉多筆', () => {
+    const existing = makeTrip();
+    const incoming = makeTrip();
+    const afterSave = applyImport([existing], [incoming], 'saveAsNew');
+    expect(afterSave).toHaveLength(2);
+    const third = makeTrip();
+    const afterOverwrite = applyImport(afterSave, [third], 'overwrite');
+    expect(afterOverwrite).toHaveLength(2);
+    expect(afterOverwrite.some((t) => t.id === third.id)).toBe(true);
+    expect(afterOverwrite.some((t) => t.id === afterSave[1]!.id)).toBe(true);
   });
 });

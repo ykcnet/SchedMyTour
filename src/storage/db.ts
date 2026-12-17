@@ -38,7 +38,7 @@ export class IdbTripStore implements TripStore {
 
   private open(): Promise<IDBDatabase> {
     if (!this.dbPromise) {
-      this.dbPromise = new Promise((resolve, reject) => {
+      const attempt = new Promise<IDBDatabase>((resolve, reject) => {
         const request = this.factory.open(DB_NAME, DB_VERSION);
         request.onupgradeneeded = () => {
           const db = request.result;
@@ -48,6 +48,11 @@ export class IdbTripStore implements TripStore {
         };
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error ?? new Error('無法開啟 IndexedDB'));
+      });
+      // 開啟失敗時清掉快取的 rejected promise，下次操作可重試
+      this.dbPromise = attempt.catch((error: unknown) => {
+        this.dbPromise = null;
+        throw error;
       });
     }
     return this.dbPromise;

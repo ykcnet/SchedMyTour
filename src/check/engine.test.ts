@@ -35,10 +35,11 @@ function addDayTrip(trip: Trip, date = '2026-04-02') {
 }
 
 describe('檢查引擎：基準行程', () => {
-  it('乾淨行程只有 R1 提醒，沒有任何錯誤或警告', () => {
+  it('乾淨行程只有 R1、R2 提醒，沒有任何錯誤或警告', () => {
     const results = runChecks(makeTrip());
-    expect(results).toHaveLength(1);
+    expect(results.map((r) => r.code)).toEqual(['R1', 'R2']);
     expect(results[0]).toMatchObject({ code: 'R1', severity: 'info', step: 3 });
+    expect(results[1]).toMatchObject({ code: 'R2', severity: 'info', step: 5 });
   });
 });
 
@@ -120,6 +121,12 @@ describe('C2 日期與交通銜接', () => {
     trip.transfers[0]!.arrival = '2026-04-03T12:00';
     const c2 = byCode(runChecks(trip), 'C2');
     expect(c2.some((r) => r.severity === 'error' && r.message.includes('相差超過 1 天'))).toBe(true);
+  });
+
+  it('去程晚 1 天抵達 → 不報 C2 日期錯誤', () => {
+    const trip = makeTrip();
+    trip.transfers[0]!.arrival = '2026-04-02T12:00';
+    expect(withSeverity(byCode(runChecks(trip), 'C2'), 'error')).toEqual([]);
   });
 
   it('去程提早 1 天抵達（時區換日）→ C2 不報日期錯誤', () => {
@@ -204,6 +211,16 @@ describe('C2 日期與交通銜接', () => {
     expect(c2.some((r) => r.severity === 'error' && r.message.includes('時間重疊'))).toBe(true);
   });
 
+  it('前一筆抵達時間等於下一筆出發時間 → 不算重疊', () => {
+    const trip = makeTrip();
+    // 去程抵達 2026-04-01T12:00 東京（03:00Z）；段間改為同日 12:00 東京出發（03:00Z）
+    const inter = trip.transfers[1]!;
+    inter.departure = '2026-04-01T12:00';
+    inter.arrival = '2026-04-01T14:00';
+    const c2 = byCode(runChecks(trip), 'C2');
+    expect(c2.some((r) => r.message.includes('時間重疊'))).toBe(false);
+  });
+
   it('日期時間格式無效 → 錯誤', () => {
     const trip = makeTrip();
     trip.transfers[0]!.departure = '2026-04-01 08:00';
@@ -211,7 +228,7 @@ describe('C2 日期與交通銜接', () => {
     expect(c2.some((r) => r.severity === 'error' && r.message.includes('格式無效'))).toBe(true);
   });
 
-  it('單日行程（無段）不產生 C1–C3 結果', () => {
+  it('單日行程（無段）不產生任何錯誤或警告', () => {
     const trip = createTrip({
       name: '一日遊',
       originName: '台北',
@@ -219,7 +236,10 @@ describe('C2 日期與交通銜接', () => {
       startDate: '2026-04-01',
       endDate: '2026-04-01',
     });
-    expect(runChecks(trip)).toEqual([]);
+    const results = runChecks(trip);
+    expect(withSeverity(results, 'error')).toEqual([]);
+    expect(withSeverity(results, 'warning')).toEqual([]);
+    expect(byCode(results, 'C1')).toEqual([]);
   });
 
   it('單日行程建立段 → 錯誤', () => {
@@ -334,6 +354,34 @@ describe('C3 景點距離範圍', () => {
     const c3 = byCode(runChecks(trip), 'C3');
     expect(c3.some((r) => r.severity === 'warning' && r.message.includes('缺少住宿座標'))).toBe(true);
   });
+
+  it('當日往返中心座標無效 → 警告，不退回住宿座標', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const dayTrip = addDayTrip(trip, '2026-04-02');
+    dayTrip.centerCoord = { lat: 999, lng: 0 };
+    const place = createPlace({
+      segmentId: seg.id,
+      name: '景點',
+      coord: { lat: 35.68, lng: 139.76 },
+      assignedDate: '2026-04-02',
+      order: 1,
+      stayMinutes: 60,
+    });
+    seg.places.push(place);
+    const c3 = byCode(runChecks(trip), 'C3');
+    expect(
+      c3.some(
+        (r) =>
+          r.placeId === place.id &&
+          r.severity === 'warning' &&
+          r.message.includes('當日往返中心「鎌倉站」座標無效'),
+      ),
+    ).toBe(true);
+    // C4 也不得改用餐與住宿錨點：沒有錨點移動，只剩停留 60 分，不應因超時報錯
+    const c4 = byCode(runChecks(trip), 'C4');
+    expect(c4.some((r) => r.severity === 'error' && r.date === '2026-04-02')).toBe(false);
+  });
 });
 
 describe('C4 每日活動時數', () => {
@@ -409,6 +457,30 @@ describe('C4 每日活動時數', () => {
     ).toBe(false);
   });
 
+  it('住宿→首景點與末景點→住宿也採實填時間', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const spot = createPlace({
+      segmentId: seg.id,
+      name: '半公里外景點',
+      coord: { lat: 35.6857, lng: 139.7671 },
+      assignedDate: '2026-04-02',
+      order: 1,
+      stayMinutes: 60,
+    });
+    spot.actualTravelFromAnchorMinutes = 3;
+    spot.actualTravelToAnchorMinutes = 4;
+    seg.places.push(spot);
+    // 實填合計 = 3 + 60 + 4 = 67
+    trip.dailyMaxMinutes = 66;
+    const errors0402 = (limit: number) => {
+      trip.dailyMaxMinutes = limit;
+      return byCode(runChecks(trip), 'C4').filter((r) => r.severity === 'error' && r.date === '2026-04-02');
+    };
+    expect(errors0402(66)).toHaveLength(1);
+    expect(errors0402(67)).toHaveLength(0);
+  });
+
   it('當日往返來回交通時間計入；未填則警告並以 0 計', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;
@@ -468,7 +540,7 @@ describe('C5 預算與匯率', () => {
     );
   });
 
-  it('匯率為 0 視為無效', () => {
+  it('匯率為 0 或負數視為無效（未填）', () => {
     const trip = makeTrip();
     trip.exchangeRates = { JPY: 0 };
     trip.segments[0]!.lodging!.pricing = { mode: 'perNight', amount: 23000, currency: 'JPY' };
@@ -476,6 +548,11 @@ describe('C5 預算與匯率', () => {
     expect(c5.some((r) => r.severity === 'error' && r.message.includes('幣別 JPY 缺少有效匯率'))).toBe(
       true,
     );
+
+    trip.exchangeRates = { JPY: -0.2 };
+    expect(
+      byCode(runChecks(trip), 'C5').some((r) => r.severity === 'error' && r.message.includes('幣別 JPY 缺少有效匯率')),
+    ).toBe(true);
   });
 
   it('補上匯率後正確換算，不報錯誤', () => {
@@ -635,6 +712,21 @@ describe('C6 開放時間與公休日', () => {
     expect(byCode(runChecks(trip), 'C6')).toEqual([]);
   });
 
+  it('抵達時間恰等於開放時間 → 允許；恰等於閉館時間 → 錯誤', () => {
+    const trip = makeTrip();
+    const p1 = trip.segments[0]!.places[0]!;
+    p1.openingHours = { wed: { intervals: [{ open: '09:00', close: '21:00' }] } };
+    expect(byCode(runChecks(trip), 'C6').some((r) => r.placeId === p1.id)).toBe(false);
+
+    p1.openingHours = { wed: { intervals: [{ open: '08:00', close: '09:00' }] } };
+    p1.stayMinutes = 0;
+    expect(
+      byCode(runChecks(trip), 'C6').some(
+        (r) => r.placeId === p1.id && r.severity === 'error' && r.message.includes('不在 2026-04-01 的開放時段內'),
+      ),
+    ).toBe(true);
+  });
+
   it('以 trip.dayStartTime 作為當日起算時間', () => {
     const trip = makeTrip();
     trip.dayStartTime = '11:00';
@@ -651,18 +743,7 @@ describe('C6 開放時間與公休日', () => {
 });
 
 describe('R1 / R2 人工提醒', () => {
-  it('有當日往返日時才出現 R2', () => {
-    const trip = makeTrip();
-    expect(byCode(runChecks(trip), 'R2')).toEqual([]);
-
-    addDayTrip(trip);
-    const r2 = byCode(runChecks(trip), 'R2');
-    expect(r2).toHaveLength(1);
-    expect(r2[0]).toMatchObject({ severity: 'info', step: 5 });
-    expect(r2[0]!.message).toContain('末班車');
-  });
-
-  it('沒有段時不出現 R1', () => {
+  it('不論行程內容，R1、R2 一律列為提醒', () => {
     const trip = createTrip({
       name: '一日遊',
       originName: '台北',
@@ -670,7 +751,17 @@ describe('R1 / R2 人工提醒', () => {
       startDate: '2026-04-01',
       endDate: '2026-04-01',
     });
-    expect(byCode(runChecks(trip), 'R1')).toEqual([]);
+    const results = runChecks(trip);
+    expect(byCode(results, 'R1')).toHaveLength(1);
+    expect(byCode(results, 'R2')).toHaveLength(1);
+    expect(byCode(results, 'R2')[0]).toMatchObject({ severity: 'info', step: 5 });
+    expect(byCode(results, 'R2')[0]!.message).toContain('末班車');
+  });
+
+  it('交通時間估算：1.2 km（含）步行、超過改大眾運輸加候車 10 分鐘', () => {
+    expect(estimateTravelMinutes(0)).toBe(0);
+    expect(estimateTravelMinutes(1.2)).toBeCloseTo(18, 5);
+    expect(estimateTravelMinutes(1.21)).toBeCloseTo((1.21 / 20) * 60 + 10, 5);
   });
 
   it('回傳結果附帶可跳轉的 code 與 step', () => {

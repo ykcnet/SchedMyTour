@@ -212,12 +212,11 @@ function validatePlace(value: unknown, path: string, add: AddError, segmentId: s
   if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.some((t) => typeof t !== 'string'))) {
     add(`${path}.tags`, '必須是字串陣列');
   }
-  if (
-    value.actualTravelToNextMinutes !== undefined &&
-    value.actualTravelToNextMinutes !== null &&
-    !isNonNegNumber(value.actualTravelToNextMinutes)
-  ) {
-    add(`${path}.actualTravelToNextMinutes`, '必須是非負有限數字');
+  for (const key of ['actualTravelToNextMinutes', 'actualTravelFromAnchorMinutes', 'actualTravelToAnchorMinutes'] as const) {
+    const v = value[key];
+    if (v !== undefined && v !== null && !isNonNegNumber(v)) {
+      add(`${path}.${key}`, '必須是非負有限數字');
+    }
   }
 }
 
@@ -285,6 +284,23 @@ function validateSegment(
     value.places.forEach((place, index) =>
       validatePlace(place, `${path}.places[${index}]`, add, value.id as string, seen),
     );
+    // 同一天內的 order 必須由 1 起連續且不重複
+    const ordersByDate = new Map<string, number[]>();
+    for (const place of value.places) {
+      if (!isRecord(place)) continue;
+      if (typeof place.assignedDate !== 'string' || !isValidLocalDate(place.assignedDate)) continue;
+      if (typeof place.order !== 'number' || !Number.isInteger(place.order) || place.order < 1) continue;
+      const list = ordersByDate.get(place.assignedDate) ?? [];
+      list.push(place.order);
+      ordersByDate.set(place.assignedDate, list);
+    }
+    for (const [date, orders] of ordersByDate) {
+      const sorted = [...orders].sort((a, b) => a - b);
+      const sequential = sorted.every((order, index) => order === index + 1);
+      if (!sequential) {
+        add(`${path}.places`, `${date} 的景點 order 必須由 1 起連續且不重複`);
+      }
+    }
   }
   if (!Array.isArray(value.dayTrips)) {
     add(`${path}.dayTrips`, '必須是陣列');
@@ -292,6 +308,14 @@ function validateSegment(
     value.dayTrips.forEach((dayTrip, index) =>
       validateDayTrip(dayTrip, `${path}.dayTrips[${index}]`, add, value.id as string, seen),
     );
+    const seenDates = new Set<string>();
+    value.dayTrips.forEach((dayTrip, index) => {
+      if (!isRecord(dayTrip) || !isValidLocalDate(dayTrip.date)) return;
+      if (seenDates.has(dayTrip.date)) {
+        add(`${path}.dayTrips[${index}].date`, `同一天只能有一筆當日往返設定：${dayTrip.date}`);
+      }
+      seenDates.add(dayTrip.date);
+    });
   }
 }
 
@@ -401,13 +425,11 @@ function validateTrip(
   if (!isRecord(value.exchangeRates)) {
     add(`${path}.exchangeRates`, '必須是物件');
   } else {
-    for (const [currency, rate] of Object.entries(value.exchangeRates)) {
+    for (const currency of Object.keys(value.exchangeRates)) {
       if (!CURRENCY_RE.test(currency)) {
         add(`${path}.exchangeRates.${currency}`, '幣別代碼必須是三碼大寫英文字母');
       }
-      if (!isPositiveNumber(rate)) {
-        add(`${path}.exchangeRates.${currency}`, '匯率必須是大於 0 的有限數字');
-      }
+      // 匯率值 0、負數或非數字依規格 3.7 視為未填，不阻擋匯入，由 C5 提示補填
     }
   }
   if (value.totalBudget !== undefined && value.totalBudget !== null && !isNonNegNumber(value.totalBudget)) {
@@ -436,6 +458,46 @@ function validateTrip(
       segments.length > 0
     ) {
       add(`${path}.segments`, '單日行程不得建立段');
+    } else if (
+      isValidLocalDate(value.startDate) &&
+      isValidLocalDate(value.endDate) &&
+      value.startDate < value.endDate &&
+      segments.length > 0
+    ) {
+      // 有段時檢查段區間是否連續且恰好覆蓋 [startDate, endDate)
+      const dated: Array<{ startDate: string; endDate: string }> = [];
+      let allValid = true;
+      for (const segment of segments) {
+        if (
+          isRecord(segment) &&
+          isValidLocalDate(segment.startDate) &&
+          isValidLocalDate(segment.endDate) &&
+          segment.startDate < segment.endDate
+        ) {
+          dated.push({ startDate: segment.startDate, endDate: segment.endDate });
+        } else {
+          allValid = false;
+          break;
+        }
+      }
+      if (allValid) {
+        dated.sort((a, b) => a.startDate.localeCompare(b.startDate));
+        if (dated[0]!.startDate !== value.startDate) {
+          add(`${path}.segments`, '第 1 段起始日必須等於行程起始日');
+        }
+        if (dated[dated.length - 1]!.endDate !== value.endDate) {
+          add(`${path}.segments`, '最後一段結束日必須等於行程結束日');
+        }
+        for (let i = 0; i + 1 < dated.length; i++) {
+          const a = dated[i]!;
+          const b = dated[i + 1]!;
+          if (a.endDate < b.startDate) {
+            add(`${path}.segments`, `段之間有日期缺口（${a.endDate} → ${b.startDate}）`);
+          } else if (a.endDate > b.startDate) {
+            add(`${path}.segments`, `段之間日期重疊（${b.startDate}–${a.endDate}）`);
+          }
+        }
+      }
     }
   }
 
