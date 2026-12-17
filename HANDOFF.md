@@ -113,6 +113,12 @@
   - 直線距離統一四捨五入到小數點後 2 位（`src/model/distance.ts` 的 `roundDistanceKm`；Overpass 先用未四捨五入距離比較最近站，儲存／手動輸入／自動帶入欄位皆取 2 位）。
   - 測試：24 files、249 tests passed；`smoke` 新增 mock Overpass 查詢並驗證「已查到並儲存最近車站」、步驟 5 顯示與重新整理後仍保留。
 
+- [已做] **AI 行程 Markdown 匯入（固定模板）**：
+  - `src/ui/aiItinerary.ts`：`parseAiItineraryMarkdown`（`##/### YYYY-MM-DD` 日期標題、編號景點、括號內「停留 N 分／必去／門票 N XXX／其他→備註」、粗體、子項目 `- 備註／說明／停留／門票／必去`、警告清單）；`planAiDays`（日期對應段排程日，不在範圍內略過）；`applyAiItineraryImport`（新增景點指派日期、order 接在既有景點後連號、保留停留／必去／門票／備註、無效或無座標略過）。
+  - `src/ui/app.ts`：步驟 5 新增「匯入 AI 行程 Markdown」面板（貼上或選 `.md` 檔→解析→以既有 Nominatim client 逐一查座標並顯示進度→預覽每日對應段與座標結果／警告→確認匯入或取消；request token 防取消／切換後回寫）。匯入 0 個景點時不寫入並提示。
+  - `scripts/smoke.mjs` 新增 AI MD 匯入流程（mock Nominatim 依關鍵字回傳淺草寺座標），驗證匯入後自動分配到 2026-04-03。
+  - 測試：25 files、256 tests passed；`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
@@ -189,7 +195,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：24 files、249 tests passed（2026-12-17，含最近車站保存與頁面欄位整合）。
+- [證據] `npx vitest run`：25 files、256 tests passed（2026-12-17，含 AI 行程 Markdown 匯入）。
 - [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。

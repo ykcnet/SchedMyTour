@@ -91,21 +91,19 @@ page.on('console', (msg) => {
 await context.route('https://*.tile.openstreetmap.org/**', (route) =>
   route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG }),
 );
-// Nominatim 搜尋以固定回應模擬，驗證 OSM 搜尋帶入表單的流程
-await context.route('https://nominatim.openstreetmap.org/**', (route) =>
+// Nominatim 搜尋以固定回應模擬，驗證 OSM 搜尋帶入表單與 AI 行程地理編碼流程
+await context.route('https://nominatim.openstreetmap.org/**', (route) => {
+  const url = route.request().url();
+  const isSensoji = url.includes(encodeURIComponent('淺草寺'));
+  const body = isSensoji
+    ? [{ name: '淺草寺', display_name: '淺草寺, 台東區, 東京, 日本', lat: '35.7148', lon: '139.7967' }]
+    : [{ name: '東京站前飯店', display_name: '東京站前飯店, 千代田區, 東京, 日本', lat: '35.6812', lon: '139.7671' }];
   route.fulfill({
     status: 200,
     headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-    body: JSON.stringify([
-      {
-        name: '東京站前飯店',
-        display_name: '東京站前飯店, 千代田區, 東京, 日本',
-        lat: '35.6812',
-        lon: '139.7671',
-      },
-    ]),
-  }),
-);
+    body: JSON.stringify(body),
+  });
+});
 // Overpass 最近車站查詢固定回應（優先端點 ovp.dresel.systems 亞洲區）
 await context.route('https://ovp.dresel.systems/**', (route) =>
   route.fulfill({
@@ -226,6 +224,17 @@ try {
   await poolItem.locator('select').selectOption('2026-04-01');
   await page.waitForSelector('.banner-ok:has-text("已分配到 2026-04-01")');
   await page.locator('.assigned-item').filter({ hasText: '淺草寺' }).waitFor();
+
+  log('步驟 5：AI 行程 Markdown 匯入（解析、地理編碼、分配）');
+  await page.getByRole('button', { name: '匯入 AI 行程 Markdown' }).click();
+  await page.locator('.ai-import-panel textarea[name="aiMdText"]').fill(
+    '## 2026-04-03（五）東京\n1. 淺草寺（停留 90 分，必去）\n  - 備註：AI 匯入測試',
+  );
+  await page.getByRole('button', { name: '解析並查詢座標' }).click();
+  await page.waitForSelector('.ai-import-panel button:has-text("確認匯入 1 個景點")', { timeout: 15000 });
+  await page.getByRole('button', { name: '確認匯入 1 個景點' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已從 AI 行程匯入 1 個景點")');
+  await page.locator('[data-day-date="2026-04-03"] .assigned-item:has-text("淺草寺")').waitFor();
 
   log('步驟 6：檢查市區交通路段');
   await navTo('市區交通');

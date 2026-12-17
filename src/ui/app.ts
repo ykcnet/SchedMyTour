@@ -50,6 +50,14 @@ import { buildDayTripUpsert, DAYTRIP_MODE_LABELS, removeDayTrip, type DayTripFor
 import { tripExportFileName } from '../export/filenames';
 import { buildIcs } from '../export/ics';
 import { buildMarkdown } from '../export/markdown';
+import {
+  applyAiItineraryImport,
+  parseAiItineraryMarkdown,
+  planAiDays,
+  type ParsedAiItinerary,
+  type PlannedAiDay,
+  type ResolvedAiDay,
+} from './aiItinerary';
 import { planCheckNavigation } from './checkNav';
 import {
   applyDayTripSearchPick,
@@ -180,6 +188,19 @@ interface PlaceSearchState {
   error: string | null;
 }
 
+type AiGeoResult =
+  | { status: 'ok'; coord: Coord; displayName: string }
+  | { status: 'failed'; reason: string };
+
+interface AiImportState {
+  phase: 'input' | 'geocoding' | 'preview';
+  parsed: ParsedAiItinerary | null;
+  planned: PlannedAiDay[] | null;
+  results: Record<string, AiGeoResult>;
+  progress: { done: number; total: number };
+  error: string | null;
+}
+
 interface AppState {
   trips: Trip[];
   activeTripId: string | null;
@@ -196,6 +217,7 @@ interface AppState {
   importSegmentId: string | null;
   importPreview: (ParsedImport & { segmentId: string }) | null;
   placeSearch: PlaceSearchState | null;
+  aiImport: AiImportState | null;
   dayTripForm: { segmentId: string; date: string; dayTripId?: string } | null;
   checkFilter: 'all' | 'error' | 'warning' | 'info';
   importPending: ImportPending | null;
@@ -259,6 +281,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     importSegmentId: null,
     importPreview: null,
     placeSearch: null,
+    aiImport: null,
     dayTripForm: null,
     checkFilter: 'all',
     importPending: null,
@@ -271,6 +294,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   let pendingFocusSelector: string | null = null;
   /** 貼上解析序號：非同步展開短連結期間若使用者又解析／切換，只採用最後一次結果 */
   let importParseSeq = 0;
+  /** AI 行程 Markdown 匯入的查詢序號：取消或切換時讓進行中的地理編碼失效 */
+  let aiImportSeq = 0;
 
   function applyPendingFocus(): void {
     if (!pendingFocusSelector) return;
@@ -310,7 +335,9 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     state.importPreview = null;
     state.importDraftText = '';
     importParseSeq++;
+    aiImportSeq++;
     state.placeSearch = null;
+    state.aiImport = null;
     state.dayTripForm = null;
   }
 
@@ -1922,6 +1949,347 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
   }
 
+  function openAiImportPanel(): void {
+    resetPlaceUi();
+    state.aiImport = {
+      phase: 'input',
+      parsed: null,
+      planned: null,
+      results: {},
+      progress: { done: 0, total: 0 },
+      error: null,
+    };
+    clearMessages();
+    render();
+  }
+
+  function handleAiParse(trip: Trip, text: string): void {
+    const panel = state.aiImport;
+    if (!panel) return;
+    if (text.trim() === '') {
+      state.aiImport = { ...panel, error: '請先貼上或選擇 AI 行程 Markdown 檔' };
+      render();
+      return;
+    }
+    const parsed = parseAiItineraryMarkdown(text);
+    if (parsed.days.length === 0) {
+      state.aiImport = {
+        ...panel,
+        error: '找不到可解析的行程：需要「## YYYY-MM-DD」日期標題與「1. 景點名稱」編號行。',
+        parsed,
+        planned: null,
+        results: {},
+        progress: { done: 0, total: 0 },
+      };
+      render();
+      return;
+    }
+    const planned = planAiDays(trip, parsed.days);
+    const uniqueNames = new Set<string>();
+    for (const day of planned) {
+      if (!day.segmentId) continue;
+      for (const place of day.places) {
+        if (place.name.trim() !== '') uniqueNames.add(place.name);
+      }
+    }
+    const names = [...uniqueNames];
+    const total = names.length;
+    const seq = ++aiImportSeq;
+    state.aiImport = {
+      phase: 'geocoding',
+      parsed,
+      planned,
+      results: {},
+      progress: { done: 0, total },
+      error: null,
+    };
+    render();
+
+    void (async () => {
+      const results: Record<string, AiGeoResult> = {};
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i]!;
+        let entry: AiGeoResult;
+        try {
+          const response = await getNominatimClient().search(name);
+          if (response.status === 'ok') {
+            const first = response.results[0];
+            entry = first
+              ? { status: 'ok', coord: first.coord, displayName: first.displayName }
+              : { status: 'failed', reason: '查無地點' };
+          } else {
+            entry = { status: 'failed', reason: `搜尋失敗：${stationUnavailableText(response.reason)}` };
+          }
+        } catch {
+          entry = { status: 'failed', reason: '搜尋失敗：網路錯誤' };
+        }
+        if (seq !== aiImportSeq) return;
+        results[name] = entry;
+        state.aiImport = {
+          phase: 'geocoding',
+          parsed,
+          planned,
+          results: { ...results },
+          progress: { done: i + 1, total },
+          error: null,
+        };
+        render();
+      }
+      if (seq !== aiImportSeq) return;
+      state.aiImport = {
+        phase: 'preview',
+        parsed,
+        planned,
+        results: { ...results },
+        progress: { done: total, total },
+        error: null,
+      };
+      render();
+    })();
+  }
+
+  async function handleAiApply(): Promise<void> {
+    const ai = state.aiImport;
+    const trip = currentTrip();
+    if (!ai || ai.phase !== 'preview' || !ai.planned || !trip) return;
+    const resolvedDays: ResolvedAiDay[] = ai.planned.map((day) => ({
+      ...day,
+      resolvedPlaces: day.places.map((place) => {
+        const result = ai.results[place.name];
+        const ok = result?.status === 'ok';
+        return { ...place, coord: ok ? result.coord : null, status: ok ? 'ready' : 'no-coord' };
+      }),
+    }));
+    const { trip: updated, added, skipped } = applyAiItineraryImport(trip, resolvedDays);
+    if (added === 0) {
+      state.aiImport = { ...ai, error: '沒有可匯入的景點（日期不在任何段內或查無座標）' };
+      render();
+      return;
+    }
+    const validation = validateExportFile(buildExportFile([updated]));
+    if (!validation.ok) {
+      state.aiImport = {
+        ...ai,
+        error: validation.errors.map((e) => e.replace(/^trips\[\d+\]\.?/, '')).join('；'),
+      };
+      render();
+      return;
+    }
+    aiImportSeq++;
+    state.aiImport = null;
+    await saveTripUpdate(
+      updated,
+      `已從 AI 行程匯入 ${added} 個景點${skipped > 0 ? `（略過 ${skipped} 個）` : ''}`,
+    );
+  }
+
+  function renderAiImportPanel(trip: Trip): HTMLElement {
+    const ai = state.aiImport!;
+    const box = el('div', { class: 'card ai-import-panel' }, el('h3', {}, '匯入 AI 行程 Markdown'));
+    if (ai.error) box.append(el('div', { class: 'banner banner-error', role: 'alert' }, ai.error));
+
+    if (ai.phase === 'input') {
+      const template =
+        '## 2026-04-01（三）東京\n1. 淺草寺（停留 90 分，必去）\n2. 東京晴空塔（停留 60 分）\n  - 備註：晚上看夜景';
+      const textarea = el('textarea', { name: 'aiMdText', rows: 8, placeholder: template });
+      const fileInput = el('input', {
+        type: 'file',
+        accept: '.md,.markdown,.txt,text/markdown,text/plain',
+        class: 'sr-only',
+        onchange: (ev) => {
+          const input = ev.target as HTMLInputElement;
+          const file = input.files?.[0];
+          input.value = '';
+          if (!file) return;
+          void (async () => {
+            try {
+              textarea.value = await file.text();
+            } catch (error) {
+              state.aiImport = { ...ai, error: errorMessage(error) };
+              render();
+            }
+          })();
+        },
+      });
+      box.append(
+        el(
+          'p',
+          { class: 'meta' },
+          '可貼上其他 AI 產生的行程 Markdown 或選擇 .md 檔。格式：以「## YYYY-MM-DD（星期）標題」開頭，底下用 1. 2. 編號景點；括號內可寫「停留 90 分」「必去」「門票 500 JPY」，下一行縮排「- 備註：…」。',
+        ),
+        el('pre', { class: 'share-text' }, template),
+        el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Markdown 內容'), textarea),
+        el(
+          'div',
+          { class: 'actions' },
+          el('label', { class: 'btn btn-sm file-btn' }, '選擇 .md 檔', fileInput),
+          el(
+            'button',
+            { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => handleAiParse(trip, textarea.value) },
+            '解析並查詢座標',
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-ghost btn-sm',
+              onclick: () => {
+                aiImportSeq++;
+                state.aiImport = null;
+                render();
+              },
+            },
+            '取消',
+          ),
+        ),
+        el(
+          'p',
+          { class: 'field-hint' },
+          '模板沒有座標欄位；沒有座標的景點會用 OSM Nominatim 逐一查詢（每次間隔 ≥ 1.1 秒，需要網路），匯入前會先顯示預覽供確認。日期會自動對應到包含該日的段。',
+        ),
+      );
+      return box;
+    }
+
+    if (ai.phase === 'geocoding') {
+      box.append(
+        el(
+          'p',
+          {},
+          `解析完成：共 ${ai.progress.total} 個景點，正在用 OSM（Nominatim）查詢座標… 已完成 ${ai.progress.done} / ${ai.progress.total}`,
+        ),
+        el('p', { class: 'field-hint' }, '每次查詢至少間隔 1.1 秒，景點較多時請稍候；已查過的關鍵字會用快取。'),
+        el(
+          'div',
+          { class: 'actions' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-ghost btn-sm',
+              onclick: () => {
+                aiImportSeq++;
+                state.aiImport = null;
+                render();
+              },
+            },
+            '取消',
+          ),
+        ),
+      );
+      return box;
+    }
+
+    const planned = ai.planned ?? [];
+    let readyCount = 0;
+    let skippedCount = 0;
+    const dayNodes: HTMLElement[] = [];
+    for (const day of planned) {
+      const dayBadge = day.segmentId
+        ? el('span', { class: 'badge badge-done' }, `對應段：${day.segmentName}`)
+        : el('span', { class: 'badge badge-draft' }, '不在任何段的排程日（略過）');
+      const dayBox = el(
+        'div',
+        { class: 'day-box' },
+        el(
+          'div',
+          { class: 'day-head' },
+          el('strong', {}, `${day.date}（週${weekdayLabel(day.date)}）${day.title ? `・${day.title}` : ''}`),
+          dayBadge,
+        ),
+      );
+      if (day.places.length === 0) {
+        dayBox.append(el('p', { class: 'meta' }, '此日沒有可解析的景點'));
+      } else {
+        const list = el('ol', { class: 'detail-list' });
+        for (const place of day.places) {
+          const result = ai.results[place.name];
+          const metaParts: string[] = [];
+          if (place.stayMinutes !== null) metaParts.push(`停留 ${place.stayMinutes} 分`);
+          if (place.mustVisit) metaParts.push('★必去');
+          if (place.ticketPrice) {
+            metaParts.push(`門票 ${place.ticketPrice.amount} ${place.ticketPrice.currency}`);
+          }
+          if (place.notes) metaParts.push(`備註：${place.notes}`);
+          let geoText: string;
+          if (!day.segmentId) {
+            geoText = '略過（日期無對應段）';
+            skippedCount++;
+          } else if (result?.status === 'ok') {
+            geoText = `座標 ${result.coord.lat}, ${result.coord.lng}（${result.displayName}）`;
+            readyCount++;
+          } else {
+            geoText = `查無座標：${result?.reason ?? '未查詢'}（略過）`;
+            skippedCount++;
+          }
+          list.append(
+            el(
+              'li',
+              {},
+              el('strong', {}, place.name),
+              metaParts.length > 0 ? `（${metaParts.join('，')}）` : null,
+              el('div', { class: result?.status === 'ok' || !day.segmentId ? 'meta' : 'field-hint' }, geoText),
+            ),
+          );
+        }
+        dayBox.append(list);
+      }
+      dayNodes.push(dayBox);
+    }
+
+    box.append(
+      el(
+        'p',
+        { class: 'meta' },
+        `可匯入 ${readyCount} 個景點${skippedCount > 0 ? `，略過 ${skippedCount} 個（日期無對應段或查無座標）` : ''}；新景點會接在對應日期既有景點之後。`,
+      ),
+    );
+    if (ai.parsed && ai.parsed.warnings.length > 0) {
+      box.append(
+        el(
+          'div',
+          { class: 'banner' },
+          el(
+            'ul',
+            { class: 'error-list' },
+            ...ai.parsed.warnings.map((warning) => el('li', {}, warning)),
+          ),
+        ),
+      );
+    }
+    box.append(
+      ...dayNodes,
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary btn-sm',
+            disabled: readyCount === 0,
+            onclick: () => void handleAiApply(),
+          },
+          `確認匯入 ${readyCount} 個景點`,
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost btn-sm',
+            onclick: () => {
+              aiImportSeq++;
+              state.aiImport = null;
+              render();
+            },
+          },
+          '取消',
+        ),
+      ),
+    );
+    return box;
+  }
+
   function renderStep5(trip: Trip): HTMLElement {
     if (trip.segments.length === 0) {
       return el(
@@ -1943,7 +2311,17 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           { class: 'meta' },
           '每段的候選池、OSM 搜尋、匯入、地圖、每日分配與當日往返日。景點距離以住宿點（當日往返日改以中心點）為圓心檢查；可先按「套用分群建議」再手動微調。',
         ),
+        el(
+          'div',
+          { class: 'actions' },
+          el(
+            'button',
+            { type: 'button', class: 'btn btn-sm', onclick: openAiImportPanel },
+            '匯入 AI 行程 Markdown',
+          ),
+        ),
       ),
+      ...(state.aiImport ? [renderAiImportPanel(trip)] : []),
       ...trip.segments.map((segment) => renderPlaceSegmentCard(trip, segment)),
     );
   }
