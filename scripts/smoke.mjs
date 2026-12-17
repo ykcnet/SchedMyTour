@@ -106,6 +106,22 @@ await context.route('https://nominatim.openstreetmap.org/**', (route) =>
     ]),
   }),
 );
+// Overpass 最近車站查詢固定回應（優先端點 ovp.dresel.systems 亞洲區）
+await context.route('https://ovp.dresel.systems/**', (route) =>
+  route.fulfill({
+    status: 200,
+    headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    body: JSON.stringify({
+      elements: [
+        {
+          lat: 35.6816,
+          lon: 139.7672,
+          tags: { name: '東京站前站', railway: 'station', station: 'subway' },
+        },
+      ],
+    }),
+  }),
+);
 
 const log = (message) => console.log(`[smoke] ${message}`);
 const navTo = async (label) => {
@@ -184,10 +200,14 @@ try {
   await form.locator('[name="pricingCurrency"]').fill('TWD');
   await form.getByRole('button', { name: '儲存' }).click();
   await page.waitForSelector('.banner-ok:has-text("已儲存「東京」住宿")');
+  await page.locator('.lodging-card').nth(0).getByRole('button', { name: '查詢最近車站' }).click();
+  await page.waitForSelector('.lodging-card:has-text("最近車站：東京站前站（捷運／地鐵站")');
+  await page.waitForSelector('.banner-ok:has-text("已查到並儲存最近車站")');
 
   log('步驟 5：新增景點、初始化 Leaflet 地圖並分配到 4/1');
   await navTo('景點');
   await page.waitForSelector('h2:has-text("步驟 5：景點")');
+  await page.waitForSelector('.place-card .station-info:has-text("東京站前站")');
   const placeCard = page.locator('.place-card').nth(0);
   await placeCard.getByRole('button', { name: '新增景點', exact: true }).click();
   form = page.locator('[data-place-form]');
@@ -256,6 +276,8 @@ try {
   await tripCard.waitFor();
   await tripCard.getByRole('button', { name: '開啟' }).click();
   await page.waitForSelector('h2:has-text("步驟 2：骨架與預算設定")');
+  await navTo('住宿');
+  await page.waitForSelector('.station-box:has-text("東京站前站")');
 
   log('Service Worker 離線載入');
   await page.evaluate(async () => {

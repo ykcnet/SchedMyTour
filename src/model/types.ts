@@ -43,6 +43,8 @@ export interface NearestStation {
   name: string;
   distanceKm: number;
   kind: StationKind;
+  /** 車站座標（自動查詢時取得；手動輸入為 null 或省略） */
+  coord?: Coord | null;
 }
 
 export interface Lodging {

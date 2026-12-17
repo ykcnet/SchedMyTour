@@ -178,6 +178,9 @@ function validateLodging(value: unknown, path: string, add: AddError, seen: Set<
       if (!isOneOf(station.kind, ['metro', 'rail', 'manual'] as const)) {
         add(`${path}.nearestStation.kind`, '必須是 metro、rail 或 manual');
       }
+      if (station.coord !== undefined && station.coord !== null) {
+        validateCoord(station.coord, `${path}.nearestStation.coord`, add);
+      }
     }
   }
 }

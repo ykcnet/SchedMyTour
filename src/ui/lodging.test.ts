@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { validateExportFile } from '../model/validate';
 import { buildExportFile } from '../storage/export';
 import { makeTrip } from '../test/fixtures';
-import { buildLodgingUpdate, pricingModeOf, type LodgingFormInput } from './lodging';
+import {
+  buildLodgingUpdate,
+  pricingModeOf,
+  setLodgingStation,
+  stationKindLabel,
+  type LodgingFormInput,
+} from './lodging';
 
 function inputOf(overrides: Partial<LodgingFormInput> = {}): LodgingFormInput {
   return {
@@ -92,11 +98,92 @@ describe('住宿表單更新', () => {
       name: '東京站',
       distanceKm: 0.35,
       kind: 'manual',
+      coord: null,
     });
     expect(validateExportFile(buildExportFile([manual])).ok).toBe(true);
 
     const cleared = buildLodgingUpdate(manual, seg.id, inputOf());
     expect(cleared.segments[0]!.lodging!.nearestStation).toBeNull();
+  });
+
+  it('自動查詢的車站類型與座標可儲存；編輯不改車站欄位保留，改了就變手動', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const coord = { lat: 35.682, lng: 139.768 };
+    const updated = buildLodgingUpdate(
+      trip,
+      seg.id,
+      inputOf({ stationName: '東京站', stationDistanceKm: '0.12', stationKind: 'metro', stationCoord: coord }),
+    );
+    expect(updated.segments[0]!.lodging!.nearestStation).toEqual({
+      name: '東京站',
+      distanceKm: 0.12,
+      kind: 'metro',
+      coord,
+    });
+    expect(validateExportFile(buildExportFile([updated])).ok).toBe(true);
+
+    const again = buildLodgingUpdate(
+      updated,
+      seg.id,
+      inputOf({ stationName: '東京站', stationDistanceKm: '0.12' }),
+    );
+    expect(again.segments[0]!.lodging!.nearestStation).toEqual({
+      name: '東京站',
+      distanceKm: 0.12,
+      kind: 'metro',
+      coord,
+    });
+
+    const manual = buildLodgingUpdate(
+      again,
+      seg.id,
+      inputOf({ stationName: '別站', stationDistanceKm: '0.12' }),
+    );
+    expect(manual.segments[0]!.lodging!.nearestStation).toEqual({
+      name: '別站',
+      distanceKm: 0.12,
+      kind: 'manual',
+      coord: null,
+    });
+  });
+
+  it('setLodgingStation 寫入與清除最近車站、更新 updatedAt，且通過 schema 驗證', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const coord = { lat: 35.682, lng: 139.768 };
+    const withStation = setLodgingStation(
+      trip,
+      seg.id,
+      { name: '東京站', distanceKm: 0.12, kind: 'metro', coord },
+      new Date('2026-05-01T00:00:00Z'),
+    );
+    expect(withStation.segments[0]!.lodging!.nearestStation).toEqual({
+      name: '東京站',
+      distanceKm: 0.12,
+      kind: 'metro',
+      coord,
+    });
+    expect(withStation.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(trip.segments[0]!.lodging!.nearestStation).toBeUndefined();
+    expect(validateExportFile(buildExportFile([withStation])).ok).toBe(true);
+
+    const cleared = setLodgingStation(withStation, seg.id, null);
+    expect(cleared.segments[0]!.lodging!.nearestStation).toBeNull();
+
+    const seg2 = trip.segments[1]!;
+    expect(() => setLodgingStation(trip, seg2.id, null)).not.toThrow();
+    const noLodging = makeTrip();
+    const noLodgingSeg = noLodging.segments[0]!;
+    noLodgingSeg.lodging = null;
+    expect(() => setLodgingStation(noLodging, noLodgingSeg.id, null)).toThrow('尚未填寫住宿');
+    expect(() => setLodgingStation(trip, 'missing', null)).toThrow('找不到');
+  });
+
+  it('stationKindLabel 顯示中文名稱', () => {
+    expect(stationKindLabel('metro')).toBe('捷運／地鐵站');
+    expect(stationKindLabel('rail')).toBe('火車站');
+    expect(stationKindLabel('manual')).toBe('手動輸入');
   });
 
   it('錯誤輸入丟出對應錯誤', () => {

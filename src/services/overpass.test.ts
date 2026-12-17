@@ -341,7 +341,12 @@ describe('Overpass 最近車站查詢', () => {
 
     const result: StationLookupResult = {
       status: 'found',
-      station: { name: '東京站', distanceKm: 0.12, kind: 'metro' },
+      station: {
+        name: '東京站',
+        distanceKm: 0.12,
+        kind: 'metro',
+        coord: { lat: 35.682, lng: 139.768 },
+      },
     };
     cache.set(key, result);
     expect(cache.get(key)).toEqual(result);

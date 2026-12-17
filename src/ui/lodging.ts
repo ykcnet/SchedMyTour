@@ -1,5 +1,5 @@
 import { newId } from '../model/factories';
-import type { Lodging, LodgingPricing, NearestStation, Trip } from '../model/types';
+import type { Coord, Lodging, LodgingPricing, NearestStation, StationKind, Trip } from '../model/types';
 
 export interface LodgingFormInput {
   name: string;
@@ -16,10 +16,24 @@ export interface LodgingFormInput {
   notes: string;
   stationName: string;
   stationDistanceKm: string;
+  /** 自動查詢帶入的車站類型；未提供時依是否與既有相同判斷，否則視為手動輸入 */
+  stationKind?: StationKind;
+  stationCoord?: Coord | null;
 }
 
 export function pricingModeOf(lodging: Lodging | null): 'none' | 'perNight' | 'total' {
   return lodging?.pricing?.mode ?? 'none';
+}
+
+export function stationKindLabel(kind: StationKind): string {
+  switch (kind) {
+    case 'metro':
+      return '捷運／地鐵站';
+    case 'rail':
+      return '火車站';
+    default:
+      return '手動輸入';
+  }
 }
 
 /** 將住宿表單套用到指定段；已有住宿時保留原 id */
@@ -58,19 +72,32 @@ export function buildLodgingUpdate(
         : { mode: 'total', amount, currency };
   }
 
+  const existing = segment.lodging;
   const stationName = clean(input.stationName);
   let nearestStation: NearestStation | null = null;
   if (stationName !== '') {
     const distText = clean(input.stationDistanceKm);
-    if (distText === '') throw new Error('已填手動車站名稱，請填寫直線距離');
+    if (distText === '') throw new Error('已填最近車站名稱，請填寫直線距離');
     const distanceKm = Number(distText);
     if (!Number.isFinite(distanceKm) || distanceKm < 0) {
       throw new Error('車站直線距離必須是非負數字');
     }
-    nearestStation = { name: stationName, distanceKm, kind: 'manual' };
+    const sameAsExisting =
+      existing?.nearestStation != null &&
+      existing.nearestStation.name === stationName &&
+      existing.nearestStation.distanceKm === distanceKm;
+    let kind: StationKind;
+    let coord: Coord | null;
+    if (sameAsExisting) {
+      kind = input.stationKind ?? existing!.nearestStation!.kind;
+      coord = input.stationCoord !== undefined ? input.stationCoord : (existing!.nearestStation!.coord ?? null);
+    } else {
+      kind = input.stationKind ?? 'manual';
+      coord = input.stationCoord ?? null;
+    }
+    nearestStation = { name: stationName, distanceKm, kind, coord };
   }
 
-  const existing = segment.lodging;
   const lodging: Lodging = {
     id: existing?.id ?? newId(),
     name,
@@ -88,6 +115,30 @@ export function buildLodgingUpdate(
   return {
     ...trip,
     segments: trip.segments.map((s) => (s.id === segmentId ? { ...s, lodging } : s)),
+    updatedAt: now.toISOString(),
+  };
+}
+
+/**
+ * 把自動查詢到的最近車站寫入住宿資料並保存（查詢步驟 4「查詢最近車站」按鈕用）。
+ * 傳 null 可清除車站資訊。
+ */
+export function setLodgingStation(
+  trip: Trip,
+  segmentId: string,
+  station: NearestStation | null,
+  now: Date = new Date(),
+): Trip {
+  const segment = trip.segments.find((s) => s.id === segmentId);
+  if (!segment) throw new Error('找不到對應的段');
+  if (!segment.lodging) throw new Error('此段尚未填寫住宿');
+  return {
+    ...trip,
+    segments: trip.segments.map((s) =>
+      s.id === segmentId
+        ? { ...s, lodging: { ...s.lodging!, nearestStation: station } }
+        : s,
+    ),
     updatedAt: now.toISOString(),
   };
 }

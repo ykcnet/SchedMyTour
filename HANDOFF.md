@@ -106,6 +106,12 @@
   - **進一步改善可靠性**：加入 `ovp.dresel.systems` 區域 Overpass（免金鑰、CORS 開放、Geofabrik 抽取隔日更新）依座標優先使用（亞洲 `api-as`／歐洲 `api`／北美 `api-na`／中美 `api-ca`／南美 `api-sa`／非洲 `api-af`／大洋洲 `api-oc`）；全域備援順序改為 `maps.mail.ru` → `private.coffee` → `overpass-api.de` → `kumi` → `osm.jp` → `openstreetmap.ru`。端點回合法空結果不立即定案，會續試其他端點，全部無法取得才降級。
   - 實測（headless Chrome，2026-12-17）：`ovp.dresel.systems/api-as` 200、1064 elements、資料基準 2026-12-16；`private.coffee` 200、1042 elements（資料較舊 2026-07-28）；`maps.mail.ru` 時好時壞（200／504）；官方 `overpass-api.de` 406／502／逾時。東京車站附近用亞洲區域端點可即時查到車站。
 
+- [改進] **最近車站保存與欄位整合（依使用者回饋）**：
+  - `NearestStation` 新增可選 `coord`（自動查詢取得）；Overpass 查詢成功後由 `handleAutoQueryStation` 直接呼叫 `setLodgingStation` 寫入 `lodging.nearestStation` 並存檔（重新整理仍保留）；`buildLodgingUpdate` 保留自動查詢的 kind／coord（未改車站欄位時保留，改了就視為手動輸入）。
+  - 住宿表單欄位改為「最近車站名稱」「最近車站直線距離（km）」，新增「自動查詢帶入」按鈕（以表單目前緯經度查詢並填入欄位，儲存後生效；查無資料可自行輸入）；卡片移除舊的暫存查詢結果 `stationLookups`，改顯示已儲存的最近車站（類型＋距離）。
+  - 步驟 5：每段資訊列顯示最近車站（名稱、類型、距住宿 km），Leaflet 地圖以紫色標記最近車站；步驟 8 總覽住宿資訊也顯示最近車站。
+  - 測試：24 files、249 tests passed；`smoke` 新增 mock Overpass 查詢並驗證「已查到並儲存最近車站」、步驟 5 顯示與重新整理後仍保留。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
@@ -182,7 +188,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：24 files、246 tests passed（2026-12-17，含 Overpass 區域端點優先與 fallback 測試）。
+- [證據] `npx vitest run`：24 files、249 tests passed（2026-12-17，含最近車站保存與葉面欄位整合）。
 - [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。

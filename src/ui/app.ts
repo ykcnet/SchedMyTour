@@ -19,6 +19,7 @@ import type {
   Money,
   Place,
   Segment,
+  StationKind,
   Transfer,
   TransferMode,
   Trip,
@@ -65,7 +66,13 @@ import {
   type ParsedImport,
 } from './importPlaces';
 import { buildItineraryDays, googleMapsPlaceUrl } from './itinerary';
-import { buildLodgingUpdate, pricingModeOf, type LodgingFormInput } from './lodging';
+import {
+  buildLodgingUpdate,
+  pricingModeOf,
+  setLodgingStation,
+  stationKindLabel,
+  type LodgingFormInput,
+} from './lodging';
 import { buildLodgingSearchLinks } from './lodgingLinks';
 import {
   applyAssignmentSuggestion,
@@ -183,7 +190,7 @@ interface AppState {
   creating: boolean;
   editingTransferId: string | null;
   editingLodgingSegmentId: string | null;
-  stationLookups: Record<string, StationLookupResult | 'loading'>;
+  stationQueryingSegmentId: string | null;
   addingPlaceSegmentId: string | null;
   editingPlaceId: string | null;
   importSegmentId: string | null;
@@ -246,7 +253,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     creating: false,
     editingTransferId: null,
     editingLodgingSegmentId: null,
-    stationLookups: {},
+    stationQueryingSegmentId: null,
     addingPlaceSegmentId: null,
     editingPlaceId: null,
     importSegmentId: null,
@@ -1204,23 +1211,43 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'p',
           { class: 'meta' },
-          '每段一筆住宿（一地一宿）。先用訂房連結查詢（Trip.com、Booking.com、Agoda、Google 住宿），選定後手動填回；最近軌道車站以 Overpass 查詢，查無資料或限流時可手動輸入車站名稱與距離。',
+          '每段一筆住宿（一地一宿）。先用訂房連結查詢（Trip.com、Booking.com、Agoda、Google 住宿），選定後手動填回；「查詢最近車站」會以 Overpass 查詢並把結果儲存到住宿資料（之後在步驟 5 規劃景點時可參考）；查無資料或伺服器異常時可在「編輯住宿」按「自動查詢帶入」或直接輸入車站名稱與距離。',
         ),
       ),
       ...trip.segments.map((segment) => renderLodgingCard(trip, segment)),
     );
   }
 
-  async function queryStation(segmentId: string, coord: Coord): Promise<void> {
-    state.stationLookups = { ...state.stationLookups, [segmentId]: 'loading' };
+  async function handleAutoQueryStation(segmentId: string): Promise<void> {
+    if (state.stationQueryingSegmentId !== null) return;
+    const trip = currentTrip();
+    const segment = trip?.segments.find((s) => s.id === segmentId);
+    const lodging = segment?.lodging;
+    if (!trip || !segment || !lodging) return;
+    state.stationQueryingSegmentId = segmentId;
+    state.error = null;
+    state.notice = `正在查詢「${segment.destinationName}」最近車站…`;
     render();
     let result: StationLookupResult;
     try {
-      result = await lookupNearestStation(coord, { cache: getStationCache() });
+      result = await lookupNearestStation(lodging.coord, { cache: getStationCache() });
     } catch {
       result = { status: 'unavailable', reason: 'network' };
     }
-    state.stationLookups = { ...state.stationLookups, [segmentId]: result };
+    state.stationQueryingSegmentId = null;
+    if (result.status === 'found') {
+      const updated = setLodgingStation(trip, segmentId, result.station);
+      await saveTripUpdate(updated, `已查到並儲存最近車站：${result.station.name}`);
+      return;
+    }
+    if (result.status === 'none') {
+      state.error = null;
+      state.notice = '查無最近車站資料；可在「編輯住宿」按「自動查詢帶入」或直接輸入車站名稱與距離';
+      render();
+      return;
+    }
+    state.error = `無法取得車站資料（${stationUnavailableText(result.reason)}）；請稍後再試，或在「編輯住宿」直接輸入車站名稱與距離`;
+    state.notice = null;
     render();
   }
 
@@ -1253,48 +1280,31 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
     const stationBox = el('div', { class: 'station-box' });
     if (lodging) {
-      const manual = lodging.nearestStation;
-      if (manual) {
-        stationBox.append(
-          el('p', {}, `最近軌道車站（手動輸入）：${manual.name}，直線距離 ${manual.distanceKm.toFixed(1)} km`),
-        );
-      } else {
-        const lookup = state.stationLookups[segment.id];
-        if (lookup === 'loading') {
-          stationBox.append(el('p', { class: 'meta' }, '查詢最近車站中…'));
-        } else if (lookup?.status === 'found') {
-          const kindLabel = lookup.station.kind === 'metro' ? '捷運／地鐵站' : '火車站';
-          stationBox.append(
-            el('p', {}, `最近${kindLabel}：${lookup.station.name}，直線距離 ${lookup.station.distanceKm.toFixed(2)} km`),
-          );
-        } else if (lookup?.status === 'none') {
-          stationBox.append(el('p', {}, '無車站資料'));
-        } else if (lookup?.status === 'unavailable') {
-          stationBox.append(
-            el(
-              'p',
-              { class: 'meta' },
-              `無法取得車站資料（${stationUnavailableText(lookup.reason)}）；可在「編輯住宿」手動輸入車站名稱與距離。`,
-            ),
-          );
-        }
+      const station = lodging.nearestStation;
+      if (station) {
         stationBox.append(
           el(
-            'button',
-            {
-              type: 'button',
-              class: 'btn btn-sm',
-              disabled: lookup === 'loading',
-              onclick: () =>
-                void queryStation(segment.id, {
-                  lat: lodging.coord.lat,
-                  lng: lodging.coord.lng,
-                }),
-            },
-            lookup ? '重新查詢最近車站' : '查詢最近車站',
+            'p',
+            {},
+            `最近車站：${station.name}（${stationKindLabel(station.kind)}，直線距離 ${station.distanceKm.toFixed(2)} km）`,
           ),
         );
+      } else {
+        stationBox.append(el('p', { class: 'meta' }, '尚未查詢最近車站'));
       }
+      const querying = state.stationQueryingSegmentId === segment.id;
+      stationBox.append(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-sm',
+            disabled: state.stationQueryingSegmentId !== null,
+            onclick: () => void handleAutoQueryStation(segment.id),
+          },
+          querying ? '查詢中…' : station ? '重新查詢最近車站' : '查詢最近車站',
+        ),
+      );
     }
 
     const linkNodes =
@@ -1407,6 +1417,75 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       },
     });
 
+    const existingStation = lodging?.nearestStation ?? null;
+    let autoStationKind: StationKind | null =
+      existingStation && existingStation.kind !== 'manual' ? existingStation.kind : null;
+    let autoStationCoord: Coord | null = existingStation?.coord ?? null;
+    let autoStationName: string | null = existingStation?.name ?? null;
+    let autoStationDistance: number | null = existingStation?.distanceKm ?? null;
+    let stationQuerying = false;
+    const stationStatus = el(
+      'p',
+      { class: 'field-hint', role: 'status' },
+      existingStation
+        ? `目前儲存：${existingStation.name}（${stationKindLabel(existingStation.kind)}，${existingStation.distanceKm.toFixed(2)} km）`
+        : '可按「自動查詢帶入」用 Overpass 查詢並填入欄位，或自行輸入車站名稱與距離。',
+    );
+    const stationQueryBtn = el(
+      'button',
+      { type: 'button', class: 'btn btn-sm', onclick: () => void runAutoStationQuery() },
+      '自動查詢帶入',
+    );
+
+    async function runAutoStationQuery(): Promise<void> {
+      if (stationQuerying) return;
+      const latText = form.querySelector<HTMLInputElement>('[name="lat"]')?.value.trim() ?? '';
+      const lngText = form.querySelector<HTMLInputElement>('[name="lng"]')?.value.trim() ?? '';
+      const lat = Number(latText);
+      const lng = Number(lngText);
+      if (
+        latText === '' ||
+        lngText === '' ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180
+      ) {
+        stationStatus.textContent = '請先填寫有效的緯度與經度，再按自動查詢。';
+        return;
+      }
+      stationQuerying = true;
+      stationQueryBtn.disabled = true;
+      stationStatus.textContent = '查詢最近車站中…';
+      let result: StationLookupResult;
+      try {
+        result = await lookupNearestStation({ lat, lng }, { cache: getStationCache() });
+      } catch {
+        result = { status: 'unavailable', reason: 'network' };
+      }
+      stationQuerying = false;
+      stationQueryBtn.disabled = false;
+      const nameInput = form.querySelector<HTMLInputElement>('[name="stationName"]');
+      const distInput = form.querySelector<HTMLInputElement>('[name="stationDistanceKm"]');
+      if (!nameInput || !distInput) return;
+      if (result.status === 'found') {
+        const station = result.station;
+        nameInput.value = station.name;
+        distInput.value = String(station.distanceKm);
+        autoStationKind = station.kind;
+        autoStationCoord = station.coord;
+        autoStationName = station.name;
+        autoStationDistance = station.distanceKm;
+        stationStatus.textContent = `已帶入：${station.name}（${stationKindLabel(station.kind)}，${station.distanceKm.toFixed(2)} km）；按「儲存」後寫入住宿資料。`;
+      } else if (result.status === 'none') {
+        stationStatus.textContent = '查無車站資料；請自行輸入最近車站名稱與直線距離。';
+      } else {
+        stationStatus.textContent = `無法取得車站資料（${stationUnavailableText(result.reason)}）；請稍後再試或自行輸入車站名稱與距離。`;
+      }
+    }
+
     const form = el(
       'form',
       {
@@ -1419,6 +1498,22 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
               `[name="${name}"]`,
             )?.value.trim() ?? '';
+          const stationNameValue = valueOf('stationName');
+          const stationDistanceValue = valueOf('stationDistanceKm');
+          const stationDistanceNumber = Number(stationDistanceValue);
+          let stationKind: StationKind | undefined;
+          let stationCoord: Coord | null | undefined;
+          if (
+            stationNameValue !== '' &&
+            stationDistanceValue !== '' &&
+            Number.isFinite(stationDistanceNumber) &&
+            autoStationKind !== null &&
+            stationNameValue === autoStationName &&
+            stationDistanceNumber === autoStationDistance
+          ) {
+            stationKind = autoStationKind;
+            stationCoord = autoStationCoord;
+          }
           const input: LodgingFormInput = {
             name: valueOf('name'),
             lat: valueOf('lat'),
@@ -1432,8 +1527,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             pricingCurrency: valueOf('pricingCurrency'),
             confirmationCode: valueOf('confirmationCode'),
             notes: valueOf('notes'),
-            stationName: valueOf('stationName'),
-            stationDistanceKm: valueOf('stationDistanceKm'),
+            stationName: stationNameValue,
+            stationDistanceKm: stationDistanceValue,
+            stationKind,
+            stationCoord,
           };
           let updated: Trip;
           try {
@@ -1454,9 +1551,6 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             try {
               await store.saveTrip(updated);
               state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
-              const nextLookups = { ...state.stationLookups };
-              delete nextLookups[segment.id];
-              state.stationLookups = nextLookups;
               state.editingLodgingSegmentId = null;
               state.error = null;
               state.notice = `已儲存「${segment.destinationName}」住宿`;
@@ -1545,25 +1639,27 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         'div',
         { class: 'grid-2' },
         field(
-          '手動車站名稱（選填）',
-          textInput('stationName', lodging?.nearestStation?.name ?? '', {
-            placeholder: '查無資料時再填',
+          '最近車站名稱',
+          textInput('stationName', existingStation?.name ?? '', {
+            placeholder: '按下方自動查詢帶入，或手動輸入',
           }),
         ),
         field(
-          '手動車站直線距離（km）',
+          '最近車站直線距離（km）',
           numberInput(
             'stationDistanceKm',
-            lodging?.nearestStation ? String(lodging.nearestStation.distanceKm) : '',
+            existingStation ? String(existingStation.distanceKm) : '',
             { min: '0', step: '0.01', placeholder: '0.35' },
           ),
         ),
       ),
+      el('div', { class: 'actions' }, stationQueryBtn),
+      stationStatus,
       field('備註', el('textarea', { name: 'notes', rows: 2, value: lodging?.notes ?? '' })),
       el(
         'p',
         { class: 'field-hint' },
-        '手動車站欄位留空時，儲存後可按「查詢最近車站」用 Overpass 查詢；填了車站名稱就必須同時填距離。',
+        '「自動查詢帶入」會用目前表單的緯經度查 Overpass 並填入名稱與距離；查無資料或伺服器異常時，直接自行輸入車站名稱與距離即可。儲存後車站資訊會保存，並在步驟 5 地圖與行程中顯示。',
       ),
       errBox,
       el(
@@ -1630,6 +1726,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         };
         if (segment.lodging) {
           addMarker(segment.lodging.coord, `住宿：${segment.lodging.name}`, '#2563eb', 10);
+          const station = segment.lodging.nearestStation;
+          if (station?.coord && isValidCoord(station.coord)) {
+            addMarker(station.coord, `最近車站：${station.name}`, '#7c3aed', 9);
+          }
         }
         for (const dayTrip of segment.dayTrips) {
           addMarker(dayTrip.centerCoord, `當日往返中心：${dayTrip.centerName}`, '#d97706', 10);
@@ -1998,12 +2098,19 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el('span', { class: 'badge badge-draft' }, `${segment.places.length} 個景點`),
       ),
     );
+    const nearestStation = segment.lodging?.nearestStation ?? null;
+    const stationText = nearestStation
+      ? `${nearestStation.name}（${stationKindLabel(nearestStation.kind)}，距住宿 ${nearestStation.distanceKm.toFixed(2)} km）`
+      : '未設定（可到步驟 4 查詢或手動輸入）';
     children.push(
       el(
         'p',
         { class: 'meta' },
         `排程日 ${segment.startDate} ～ ${segment.endDate}（退房日）・景點半徑 ${segment.placeRadiusKm} km・候選池 ${unassignedCount} 個`,
       ),
+    );
+    children.push(
+      el('p', { class: 'meta station-info' }, `最近車站：${stationText}（地圖以紫色標記；可作為挑選景點與交通規劃參考）`),
     );
     children.push(
       el(
@@ -2951,6 +3058,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         if (lodging.address) bits.push(`地址：${lodging.address}`);
         if (lodging.phone) bits.push(`電話：${lodging.phone}`);
         if (lodging.confirmationCode) bits.push(`訂位代號：${lodging.confirmationCode}`);
+        if (lodging.nearestStation) {
+          bits.push(
+            `最近車站：${lodging.nearestStation.name}（${stationKindLabel(lodging.nearestStation.kind)}，${lodging.nearestStation.distanceKm.toFixed(2)} km）`,
+          );
+        }
         if (lodging.notes) bits.push(`備註：${lodging.notes}`);
         dayBox.append(
           el(

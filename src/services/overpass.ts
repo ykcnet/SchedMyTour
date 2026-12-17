@@ -44,6 +44,7 @@ export interface StationInfo {
   name: string;
   distanceKm: number;
   kind: StationKind;
+  coord: Coord;
 }
 
 export type StationLookupResult =
@@ -159,7 +160,7 @@ export function findNearestStations(
     if (!stationCoord || !isValidCoord(stationCoord)) continue;
     const name = element.tags?.name?.trim() || '未命名車站';
     const distanceKm = haversineKm(coord, stationCoord);
-    const candidate = { name, distanceKm, kind };
+    const candidate: StationInfo = { name, distanceKm, kind, coord: stationCoord };
     if (kind === 'metro') {
       if (!bestMetro || distanceKm < bestMetro.distanceKm) bestMetro = candidate;
     } else if (!bestRail || distanceKm < bestRail.distanceKm) {
