@@ -1,6 +1,7 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T12 完成；已部署到 https://ykcnet.github.io/SchedMyTour/（線上與 Android 實機檢查通過；倉庫已改名為 SchedMyTour）
+> 更新：2026-12-17｜T1–T12 與所有後續改進完成（最近車站保存＋2 位小數、OSM 搜尋帶入住宿/當日往返、外部連結校正、當日往返編輯、短連結展開、單日 manual Transfer、Web Share Target、Overpass 區域端點優先、AI 行程 Markdown 匯入）。
+> 最新提交：`6a9232e`（部署成功，workflow `50065238171`）；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -121,37 +122,27 @@
 
 ## 下一步（使用者操作）
 
-1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
-2. Android 實機（23078PND5G／Android 16／Chrome 159.0.8154.81，透過 adb + CDP）已確認：線上載入、manifest 相對路徑、Service Worker 接管、`Page.getInstallabilityErrors` 為空（可安裝）、離線重新載入正常、手機上新增行程並進入步驟 2、刪除測試行程後殘留 0、page error 0（測試行程已清除）。
-3. 仍待手動確認：實際從 Chrome 選單「安裝應用程式／加到主畫面」、iPhone Safari 加入主畫面、已瀏覽 OSM 圖磚的離線查看（手機上未實際走過地圖步驟）、把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
-4. 已無規格內待作項目；如實測有問題再依回報修正（例如手機上手動 Transfer、短連結展開是否被 CORS 擋住、列印版面調整）。
+1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；最新提交 `6a9232e` 部署成功（workflow `50065238171`）。
+2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、0 page error。
+3. 仍建議手機手動確認：Chrome 選單實際「安裝應用程式／加到主畫面」、從 Google Maps 按分享選 SchedMyTour（Web Share Target 系統分享選單）、走過地圖後斷網看已快取圖磚、匯出 ICS 匯入手機行事曆確認時區與鬧鐘。
 
 ## [待決]
 
-- GitHub Pages 遠端 repo／帳號尚未設定，尚未 push。
-- 手機實機（Android Chrome、iPhone Safari）PWA 安裝與離線尚未驗證（目前環境無實機／未部署）。
-- T5 的 UI 尚未經真實瀏覽器手動操作驗證（僅型別檢查、build、純函式與狀態運算單元測試）；建議下次開發前先 `npm run dev` 手動走一遍步驟 1–2。
-- 步驟 6 的狀態目前跟隨步驟 5（完成／進行中／未開始），等 T9 有實際欄位後再細化。
-- 住宿與當日往返中心點已可用 OSM 搜尋帶入座標（Nominatim；輸入住宿名稱等關鍵字即可，選取結果後帶入座標，空白的名稱／地址一併填入）。
-- 景點表單目前未提供「分類標籤」自動完成與拖曳排序（依規格以按鈕上移／下移、下拉選單分配）；「實際交通時間」回填欄位留到 T9。
-- 當日往返設定已可新增、編輯（日期固定）與移除。
-- Google Maps 短連結（maps.app.goo.gl／goo.gl/maps／g.co/kgs）會嘗試以 fetch follow redirect 線上展開；瀏覽器 CORS 或網路失敗時仍會列在未解析清單並提示改貼完整連結（離線時無法展開）。
-- Leaflet 地圖與 OSM 圖磚未在真實瀏覽器實測；SW 圖磚快取策略（T4 已加）仍待實機驗證。
-- 步驟 8 的列印樣式與 PDF 版面尚未在瀏覽器列印預覽確認；ICS 檔僅經字串單元測試，尚未實際匯入手機行事曆驗證時區與鬧鐘行為。
-- Trip.com 訂房連結以 `searchWord`（free text）帶入目的地，Trip.com 有時需 city id 才會正確解析；若實測轉址不理想，改在 `lodgingLinks.ts` 模板調整或加入城市代碼欄位。
-- Overpass 查詢結果快取放在 localStorage（規格 §5 只說本機快取；未放 IndexedDB）。
-- 匯入 ICS 的「含 GEO 建景點」規則、字串檢索等 UI 細節，留到 T8 再確認。
-- 單日行程手動 Transfer 已以 `nodeType = 'manual'` 補定義並實作（見規格 D24）。
-- Skyscanner 模板以名稱 slug 帶入（中文地名會 URL 編碼），實務上 Skyscanner 需要機場／城市代碼；之後可擴充每段城市代碼欄位或直接在 `searchLinks.ts` 模板調整。
-- 是否補 `README.md`（目前只有 HANDOFF 與規格書）。
+- 無規格內待作項目；如實測有問題再依回報修正。
+- iPhone Safari 加入主畫面與離線尚未實測（目前只有 Android 實機）。
+- 公開 Overpass 端點可能同時異常；已做 ovp 區域端點優先＋多個全球鏡像 fallback＋手動車站欄位，若全掛時會顯示忙碌/限流並可稍後重試。
+- 體驗可選改進：景點拖曳排序、PWA 新版本更新提示（部署後提示重新載入）、景點分類標籤自動完成。
+- 外部連結（Trip.com 以 `searchWord`、Skyscanner 以名稱 slug、Agoda 根網址參數）可能隨網站改動；城市代碼欄位可在需要時再加。
+- AI 行程 MD 匯入目前只支援固定模板（不支援自由格式 AI 輸出）。
 
 ## [限制]
 
-- 尚未部署、尚未做手機實機驗證；目前只證明單元測試、型別檢查與 production build 通過。
-- PWA 圖示是腳本產生的暫用圖（純色圓環），之後可替換。
-- `sw.js` 是簡單 cache-first＋動態快取；只在 production build 註冊，尚未針對版本更新做提示。
-- M 槽 npm 11.20 安裝時會對 install scripts 印 allowScripts 警告（`npm install` 回傳碼 1 但套件已裝妥）；後續以 `npm install --ignore-scripts` 可正常完成，Vite／Vitest 執行正常。
-- 規格 v1.2 的 `single-day trip` 沒有自動 Transfer 節點；`syncAutoTransfers` 在 0 段時回傳空陣列，單日手動 Transfer 的 UI 行為待 T5/T6 決定。
+- 手機實機部分僅做過先前的基本檢查；安裝提示、系統分享選單、離線圖磚、ICS 匯入行事曆仍待手動確認。iPhone Safari 未實測。
+- 單日行程（無段）目前不提供步驟 5 景點排程與地圖（會顯示提示）。
+- 公開 Overpass／Nominatim 為免金鑰公共服務，無 SLA；Nominatim 每次請求間隔 ≥ 1.1 秒，AI 行程匯入景點多時需等待，且查無座標的景點會被略過。
+- Google Maps 短連結展開依賴 fetch follow redirect；瀏覽器 CORS 或網路失敗時列為未解析，需改貼完整連結。
+- PWA 圖示是程式產生的暫用圖；`sw.js` 沒有版本更新提示；僅在 production build 註冊。
+- M 槽 npm 11.20 安裝時會對 install scripts 印 allowScripts 警告；以 `npm install --ignore-scripts` 完成，Vite／Vitest 執行正常。
 
 ## 關鍵決策（此次新增）
 
@@ -182,6 +173,12 @@ M:\dev\projects\schedmytour
    ├─ ui/      app.ts, dom.ts, files.ts, status.ts, skeleton.ts (+ *.test.ts)
    └─ test/    fixtures.ts
 ```
+
+## 最新測試與部署證據（2026-12-17）
+
+- [證據] `npx vitest run`：25 files、256 tests passed。
+- [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、AI 行程 MD 匯入、最近車站保存、Web Share Target、離線重載、ICS/Markdown 下載）。
+- [證據] GitHub Actions：`6a9232e` workflow `50065238171` success；`https://ykcnet.github.io/SchedMyTour/` 線上檢查通過（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
 
 ## 指令（先 `. M:\dev\tools\env.ps1`）
 
