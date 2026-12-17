@@ -68,7 +68,7 @@
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub Pages 來源已設為 GitHub Actions，workflow run `49970465031` 成功，網站 `https://ykcnet.github.io/ShedMyTour/` 線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
-2. 仍待手機實機：用 Android Chrome／iPhone Safari 安裝 PWA、離線開啟、已瀏覽圖磚離線查看，以及把匯出的 ICS 匯入手機行事曆确认時區與鬧鐘。
+2. 仍待手機實機：用 Android Chrome／iPhone Safari 安裝 PWA、離線開啟、已瀏覽圖磚離線查看，以及把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
 3. 可選改進：把 Nominatim client 接到住宿與當日往返中心點座標欄位；當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
 
 ## [待決]
