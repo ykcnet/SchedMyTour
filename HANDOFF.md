@@ -1,6 +1,6 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T10 完成（步驟 1–7 可用，剩步驟 8 輸出與 T12 實測）
+> 更新：2026-12-17｜T1–T11 完成（步驟 1–8 全部可用；剩 T12 瀏覽器／手機實測與部署）
 
 ## 目前狀態
 
@@ -51,11 +51,19 @@
   - `src/ui/app.ts` 步驟 7：嚴重程度摘要、篩選按鈕（全部／錯誤／警告／提醒）、分組清單，點擊結果執行跳轉並開啟表單、捲動與聚焦欄位；對應表單／卡片加上 `data-*` 標記供定位。
   - 測試：19 files、199 tests passed。
 
+- [已做] **T11 總覽與輸出（步驟 8）**：
+  - `src/ui/itinerary.ts`：`buildItineraryDays`（每日景點順序、預估抵達／離開時間、交通路段、當晚住宿）、`googleMapsPlaceUrl`。
+  - `src/export/ics.ts`：`buildIcs`（城市間交通 UTC 事件＋VALARM、住宿全天事件、每日景點事件含 30 分鐘提醒與預設 60 分鐘、RFC 5545 文字跳脫與 75 octets 折行、依時間排序、CRLF）。
+  - `src/export/markdown.ts`：`buildMarkdown`（基本資訊、城市間交通、每日行程、市區交通、住宿聯絡資訊與 Google Maps 連結）。
+  - `src/export/filenames.ts`：`safeBaseName`、`tripExportFileName`。
+  - `src/ui/app.ts` 步驟 8：離線每日行程檢視（城市間交通、每日景點順序與預估時間、市區交通、當晚住宿名稱／地址／電話／訂位代號／備註、景點與路線的 Google Maps 連結）＋下載 ICS、下載 Markdown、列印／存成 PDF（`window.print()`）；列印樣式 `@media print` 隱藏頂欄、步驟列、按鈕與提示，列印區塊為 `.print-area`。
+  - 測試：22 files、219 tests passed。
+
 ## 下一步（依序）
 
-1. **T11 總覽與輸出（步驟 8）**：離線每日檢視（景點順序、交通時間、住宿聯絡資訊、Google Maps 導覽連結）、ICS、Markdown、列印 PDF（`@media print`）。
-2. **T12 手機安裝與離線實測**（含 Service Worker 圖磚快取、GitHub Pages 遠端部署）。
-3. 建議先 `npm run dev` 手動走一遍步驟 1–7（本環境無瀏覽器自動化工具，UI／Leaflet／聚焦跳轉僅經型別檢查、build 與純函式測試；Nominatim／Overpass／Google Maps 連結未在真實網路實測）。
+1. **T12 手動瀏覽器實測＋手機安裝與離線驗證**：`npm run dev` 走一遍步驟 1–8、列印預覽、ICS 匯入手機行事曆；`npm run build` 後部署 GitHub Pages 並在 Android Chrome／iPhone Safari 實測安裝與離線（含 OSM 圖磚快取）。
+2. 可選：把 Nominatim client 接到住宿與當日往返中心點欄位、當日往返編輯、README。
+3. 全部驗證完成後依 skill 更新 HANDOFF 並收尾（目前兩個 commit 之後的工作樹乾淨、尚未 push）。
 
 ## [待決]
 
@@ -68,6 +76,7 @@
 - 當日往返設定目前只能新增與移除，尚未提供編輯（需先移除再新增）。
 - Google Maps 短連結（maps.app.goo.gl）無法離線解析，會列在匯入未解析清單；需手動展開成長連結或直接貼座標。
 - Leaflet 地圖與 OSM 圖磚未在真實瀏覽器實測；SW 圖磚快取策略（T4 已加）仍待實機驗證。
+- 步驟 8 的列印樣式與 PDF 版面尚未在瀏覽器列印預覽確認；ICS 檔僅經字串單元測試，尚未實際匯入手機行事曆驗證時區與鬧鐘行為。
 - Trip.com 訂房連結以 `searchWord`（free text）帶入目的地，Trip.com 有時需 city id 才會正確解析；若實測轉址不理想，改在 `lodgingLinks.ts` 模板調整或加入城市代碼欄位。
 - Overpass 查詢結果快取放在 localStorage（規格 §5 只說本機快取；未放 IndexedDB）。
 - 匯入 ICS 的「含 GEO 建景點」規則、字串檢索等 UI 細節，留到 T8 再確認。
@@ -125,7 +134,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：19 files、199 tests passed（2026-12-17，含 T10）。
+- [證據] `npx vitest run`：22 files、219 tests passed（2026-12-17，含 T11）。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [限制] 尚無瀏覽器 DOM 實測與手機實機驗證。

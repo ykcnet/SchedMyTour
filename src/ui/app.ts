@@ -1,7 +1,7 @@
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { runChecks, isValidCoord } from '../check/engine';
-import { addDays, isValidLocalDate, scheduleDates } from '../model/dates';
+import { addDays, formatMinutes, isValidLocalDate, scheduleDates } from '../model/dates';
 import {
   browserTimeZone,
   createTrip,
@@ -45,6 +45,9 @@ import {
   type ImportResolution,
 } from '../storage/export';
 import { buildDayTripUpsert, DAYTRIP_MODE_LABELS, removeDayTrip, type DayTripFormInput } from './dayTrip';
+import { tripExportFileName } from '../export/filenames';
+import { buildIcs } from '../export/ics';
+import { buildMarkdown } from '../export/markdown';
 import { planCheckNavigation } from './checkNav';
 import { el, type ElProps } from './dom';
 import { downloadText, exportFileName } from './files';
@@ -54,6 +57,7 @@ import {
   parsePastedText,
   type ParsedImport,
 } from './importPlaces';
+import { buildItineraryDays, googleMapsPlaceUrl } from './itinerary';
 import { buildLodgingUpdate, pricingModeOf, type LodgingFormInput } from './lodging';
 import { buildLodgingSearchLinks } from './lodgingLinks';
 import {
@@ -289,7 +293,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         : null;
     const header = el(
       'header',
-      { class: 'topbar' },
+      { class: 'topbar no-print' },
       el(
         'button',
         {
@@ -330,7 +334,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         { class: 'app' },
         header,
         el('datalist', { id: 'tz-list' }, ...timezoneList().map((tz) => el('option', { value: tz }))),
-        banner ? el('div', { class: 'shell banner-wrap' }, banner) : null,
+        banner ? el('div', { class: 'shell banner-wrap no-print' }, banner) : null,
         body,
       ),
     );
@@ -680,7 +684,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const statuses = computeStepStatuses(trip, true);
     const nav = el(
       'nav',
-      { class: 'step-nav', 'aria-label': '步驟' },
+      { class: 'step-nav no-print', 'aria-label': '步驟' },
       ...Array.from({ length: 8 }, (_, index) => {
         const step = index + 1;
         const status = statuses[step]!;
@@ -712,6 +716,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     else if (state.step === 5) content = renderStep5(trip);
     else if (state.step === 6) content = renderStep6(trip);
     else if (state.step === 7) content = renderStep7(trip);
+    else if (state.step === 8) content = renderStep8(trip);
     else content = renderPlaceholder(state.step);
 
     return el(
@@ -719,7 +724,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       { class: 'shell' },
       el(
         'div',
-        { class: 'trip-header' },
+        { class: 'trip-header no-print' },
         el(
           'div',
           {},
@@ -2506,6 +2511,205 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       return card;
     });
     return el('section', { class: 'step-section' }, intro, ...cards);
+  }
+
+  // ---------- 步驟 8：總覽與定案 ----------
+
+  function renderStep8(trip: Trip): HTMLElement {
+    const days = buildItineraryDays(trip);
+    const overview = el('div', { class: 'card print-area overview-card' });
+    overview.append(el('h2', { class: 'print-title' }, trip.name));
+    overview.append(
+      el(
+        'p',
+        { class: 'meta' },
+        `${trip.startDate} ～ ${trip.endDate}・${trip.origin.name} 出發・${trip.travelers} 人・主要幣別 ${trip.primaryCurrency}`,
+      ),
+    );
+
+    if (trip.transfers.length > 0) {
+      overview.append(el('h3', {}, '城市間交通'));
+      const transferList = el('ul', { class: 'detail-list itinerary-list' });
+      for (const transfer of trip.transfers) {
+        const title = `${TRANSFER_NODE_LABELS[transfer.nodeType]}：${transfer.originName} → ${transfer.destinationName}${
+          transfer.mode ? `（${TRANSFER_MODE_LABELS[transfer.mode]}）` : '（草稿）'
+        }`;
+        const bits: string[] = [
+          `${transfer.departure ? transfer.departure.replace('T', ' ') : '未填'}（${transfer.originTimezone}）→ ${
+            transfer.arrival ? transfer.arrival.replace('T', ' ') : '未填'
+          }（${transfer.destinationTimezone}）`,
+        ];
+        if (transfer.serviceNumber) bits.push(`班次 ${transfer.serviceNumber}`);
+        if (transfer.originStation || transfer.destinationStation) {
+          bits.push(`${transfer.originStation || '未填'} → ${transfer.destinationStation || '未填'}`);
+        }
+        if (transfer.price) bits.push(`${transfer.price.amount} ${transfer.price.currency}`);
+        if (transfer.bookingRef) bits.push(`訂位代號 ${transfer.bookingRef}`);
+        transferList.append(
+          el(
+            'li',
+            {},
+            el('strong', {}, title),
+            el('div', { class: 'meta' }, bits.join('・')),
+            transfer.notes ? el('div', { class: 'meta' }, `備註：${transfer.notes}`) : null,
+          ),
+        );
+      }
+      overview.append(transferList);
+    }
+
+    overview.append(el('h3', {}, '每日行程'));
+    if (days.length === 0) overview.append(el('p', { class: 'meta' }, '此行程尚無排程日。'));
+    for (const day of days) {
+      const dayBox = el(
+        'div',
+        { class: 'itinerary-day' },
+        el('h4', {}, `${day.date}（週${day.weekday}）・${day.segment.destinationName}`),
+      );
+      if (day.dayTrip) {
+        dayBox.append(
+          el(
+            'p',
+            { class: 'meta' },
+            `當日往返：${day.dayTrip.centerName}（${DAYTRIP_MODE_LABELS[day.dayTrip.mode]}，半徑 ${day.dayTrip.radiusKm} km${
+              typeof day.dayTrip.roundTripMinutes === 'number'
+                ? `，來回交通 ${day.dayTrip.roundTripMinutes} 分鐘`
+                : ''
+            }）`,
+          ),
+        );
+      }
+      if (day.places.length === 0) {
+        dayBox.append(el('p', { class: 'meta' }, '本日未安排景點'));
+      } else {
+        const list = el('ol', { class: 'itinerary-places' });
+        for (const item of day.places) {
+          const place = item.place;
+          const timeText =
+            item.arrivalMinutes !== null
+              ? `${formatMinutes(item.arrivalMinutes)}${
+                  item.leaveMinutes !== null ? `～${formatMinutes(item.leaveMinutes)}` : ' 起'
+                }`
+              : '時間未定';
+          const bits = [
+            `${timeText}（預估）`,
+            typeof place.stayMinutes === 'number' ? `停留 ${place.stayMinutes} 分鐘` : '停留時間未填',
+          ];
+          if (place.ticketPrice) bits.push(`門票 ${place.ticketPrice.amount} ${place.ticketPrice.currency}`);
+          list.append(
+            el(
+              'li',
+              {},
+              el('strong', {}, place.name),
+              place.mustVisit ? el('span', { class: 'tag' }, ' ★必去') : null,
+              el('div', { class: 'meta' }, bits.join('・')),
+              place.notes ? el('div', { class: 'meta' }, `備註：${place.notes}`) : null,
+              el(
+                'a',
+                { href: googleMapsPlaceUrl(place.coord), target: '_blank', rel: 'noopener noreferrer' },
+                'Google Maps 導航',
+              ),
+            ),
+          );
+        }
+        dayBox.append(list);
+      }
+      if (day.legs.length > 0) {
+        dayBox.append(
+          el(
+            'p',
+            { class: 'meta' },
+            `本日市區交通合計約 ${Math.round(day.transitMinutes)} 分鐘（${day.estimateLegCount} 段估算；實填優先）`,
+          ),
+        );
+        const legList = el('ul', { class: 'detail-list itinerary-legs' });
+        for (const leg of day.legs) {
+          legList.append(
+            el(
+              'li',
+              {},
+              `${leg.fromLabel} → ${leg.toLabel}：約 ${Math.round(leg.minutesUsed)} 分鐘（${
+                leg.isEstimate ? '粗估' : '實填'
+              }）`,
+              ' ',
+              el(
+                'a',
+                { href: leg.mapsUrl, target: '_blank', rel: 'noopener noreferrer' },
+                'Google Maps 路線',
+              ),
+            ),
+          );
+        }
+        dayBox.append(legList);
+      }
+      if (day.lodging) {
+        const lodging = day.lodging;
+        const bits = [`入住 ${lodging.checkIn} → 退房 ${lodging.checkOut}`];
+        if (lodging.address) bits.push(`地址：${lodging.address}`);
+        if (lodging.phone) bits.push(`電話：${lodging.phone}`);
+        if (lodging.confirmationCode) bits.push(`訂位代號：${lodging.confirmationCode}`);
+        if (lodging.notes) bits.push(`備註：${lodging.notes}`);
+        dayBox.append(
+          el(
+            'div',
+            { class: 'itinerary-lodging' },
+            el('strong', {}, `住宿：${lodging.name}`),
+            el('div', { class: 'meta' }, bits.join('・')),
+            el(
+              'a',
+              { href: googleMapsPlaceUrl(lodging.coord), target: '_blank', rel: 'noopener noreferrer' },
+              'Google Maps',
+            ),
+          ),
+        );
+      }
+      overview.append(dayBox);
+    }
+
+    const exportCard = el(
+      'div',
+      { class: 'card no-print' },
+      el('h2', {}, '步驟 8：總覽與定案'),
+      el(
+        'p',
+        { class: 'meta' },
+        '以下每日檢視可離線查看；三種輸出共用同一份行程資料：ICS 可匯入行事曆並含鬧鐘提醒、Markdown 方便備份分享、列印可存成 PDF。',
+      ),
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary',
+            onclick: () => {
+              downloadText(tripExportFileName(trip.name, 'ics'), buildIcs(trip), 'text/calendar');
+              state.error = null;
+              state.notice = '已匯出 ICS 行事曆檔';
+              render();
+            },
+          },
+          '下載 ICS',
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            onclick: () => {
+              downloadText(tripExportFileName(trip.name, 'md'), buildMarkdown(trip), 'text/markdown');
+              state.error = null;
+              state.notice = '已匯出 Markdown 行程檔';
+              render();
+            },
+          },
+          '下載 Markdown',
+        ),
+        el('button', { type: 'button', class: 'btn', onclick: () => window.print() }, '列印／存成 PDF'),
+      ),
+    );
+    return el('section', { class: 'step-section' }, exportCard, overview);
   }
 
   function renderPlaceholder(step: number): HTMLElement {

@@ -770,3 +770,92 @@ a.btn {
   color: var(--muted);
   white-space: nowrap;
 }
+
+.itinerary-day {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.itinerary-day h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.itinerary-places {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.itinerary-places li {
+  font-size: 0.92rem;
+}
+
+.itinerary-places a,
+.itinerary-legs a,
+.itinerary-lodging a {
+  font-size: 0.85rem;
+}
+
+.itinerary-lodging {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.9rem;
+}
+
+.overview-card h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 1rem;
+}
+
+.itinerary-list li {
+  margin-bottom: 0.4rem;
+}
+
+@media print {
+  body {
+    background: #fff;
+    color: #000;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .app {
+    padding-bottom: 0;
+  }
+
+  .shell {
+    max-width: none;
+    padding: 0;
+  }
+
+  .card {
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    margin-bottom: 1rem;
+    background: #fff;
+  }
+
+  .itinerary-day,
+  .itinerary-lodging {
+    break-inside: avoid;
+  }
+
+  .itinerary-lodging {
+    background: #fff;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
