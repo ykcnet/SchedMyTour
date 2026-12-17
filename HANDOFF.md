@@ -188,7 +188,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：24 files、249 tests passed（2026-12-17，含最近車站保存與葉面欄位整合）。
+- [證據] `npx vitest run`：24 files、249 tests passed（2026-12-17，含最近車站保存與頁面欄位整合）。
 - [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
