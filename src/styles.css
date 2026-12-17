@@ -497,3 +497,19 @@ textarea {
 a.btn {
   text-decoration: none;
 }
+
+.station-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.station-box p {
+  margin: 0;
+  font-size: 0.9rem;
+}

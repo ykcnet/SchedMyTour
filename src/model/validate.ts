@@ -166,6 +166,20 @@ function validateLodging(value: unknown, path: string, add: AddError, seen: Set<
       }
     }
   }
+  const station = value.nearestStation;
+  if (station !== undefined && station !== null) {
+    if (!isRecord(station)) {
+      add(`${path}.nearestStation`, '必須是物件');
+    } else {
+      if (!isNonEmptyString(station.name)) add(`${path}.nearestStation.name`, '必填');
+      if (!isNonNegNumber(station.distanceKm)) {
+        add(`${path}.nearestStation.distanceKm`, '必須是非負有限數字');
+      }
+      if (!isOneOf(station.kind, ['metro', 'rail', 'manual'] as const)) {
+        add(`${path}.nearestStation.kind`, '必須是 metro、rail 或 manual');
+      }
+    }
+  }
 }
 
 function validatePlace(value: unknown, path: string, add: AddError, segmentId: string, seen: Set<string>): void {

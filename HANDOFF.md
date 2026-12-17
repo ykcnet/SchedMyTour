@@ -1,6 +1,6 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T6 完成（T5 步驟 1–2、T6 步驟 3）
+> 更新：2026-12-17｜T1–T7 完成（步驟 1–4 可用）
 
 ## 目前狀態
 
@@ -24,12 +24,19 @@
   - `app.ts` `renderStep3`／`renderTransferCard`／`renderTransferForm`：節點卡片、草稿／已完成標示、搜尋與訂票連結、完整 Transfer 編輯表單（交通方式、雙端名稱／時區、當地日期時間、班次、價格＋幣別、車站／機場、訂位代號、備註）。
   - 測試：10 files、124 tests passed。
 
+- [已做] **T7 住宿（步驟 4）**：
+  - `src/ui/lodging.ts`：`buildLodgingUpdate`（新增／編輯住宿、雙計價模式、手動車站資訊、座標與金額驗證）。
+  - `src/ui/lodgingLinks.ts`：訂房連結模板，**Trip.com 排第一（使用者主要使用）**，其後 Booking.com、Agoda、Google 住宿搜尋；帶入目的地、入住／退房日期、人數（預算上限由 UI 提示手動篩選）。
+  - `src/services/overpass.ts`：`lookupNearestStation`（半徑 5 km、timeout 15 秒；先捷運／地鐵含 subway_entrance，查無 fallback 火車站，再無回 none；429／504 → rate-limited、逾時／網路／其他錯誤分流；found／none 依座標小數 4 位快取於 localStorage `schedmytour:station-cache:v1`，失敗不快取可重試）。
+  - 模型新增 `Lodging.nearestStation`（手動車站名稱、距離、kind）與 schema 驗證。
+  - `app.ts` 步驟 4：每段住宿卡片（訂房連結、預算提示、手動／自動車站顯示、查詢／重新查詢按鈕）＋完整住宿表單；儲存後清除該段車站查詢快取結果。
+  - 測試：13 files、145 tests passed（Overpass 以 mock fetch 測 found／none／限流／逾時／快取／快取壞資料，未打真實 Overpass）。
+
 ## 下一步（依序）
 
-1. **T7 住宿（步驟 4）**：住宿表單、Booking/Agoda 搜尋連結、Overpass 最近車站＋快取＋fallback。
-2. **T8 景點（步驟 5）**：Nominatim 搜尋、Leaflet 地圖、候選池、分群建議、4.6 匯入（貼上文字/CSV/KML/ICS）。
-3. **T9 市區交通（步驟 6）**、**T10 檢查頁完整 UI**、**T11 總覽與輸出**、**T12 手機安裝與離線實測**。
-4. 建議先 `npm run dev` 手動走一遍步驟 1–3（本環境無瀏覽器自動化工具，UI 僅經型別檢查、build 與純函式單元測試）。
+1. **T8 景點（步驟 5）**：Nominatim 搜尋、Leaflet 地圖、候選池、分群建議、4.6 匯入（貼上文字/CSV/KML/ICS）。
+2. **T9 市區交通（步驟 6）**、**T10 檢查頁完整 UI**、**T11 總覽與輸出**、**T12 手機安裝與離線實測**。
+3. 建議先 `npm run dev` 手動走一遍步驟 1–4（本環境無瀏覽器自動化工具，UI 僅經型別檢查、build 與純函式單元測試；Overpass／訂房聯結未在真實網路實測）。
 
 ## [待決]
 
@@ -37,6 +44,9 @@
 - 手機實機（Android Chrome、iPhone Safari）PWA 安裝與離線尚未驗證（目前環境無實機／未部署）。
 - T5 的 UI 尚未經真實瀏覽器手動操作驗證（僅型別檢查、build、純函式與狀態運算單元測試）；建議下次開發前先 `npm run dev` 手動走一遍步驟 1–2。
 - 步驟 6 的狀態目前跟隨步驟 5（完成／進行中／未開始），等 T9 有實際欄位後再細化。
+- 住宿座標目前僅能手動輸入；OSM 地點搜尋帶入座標留到 T8 的 Nominatim 服務一併接上。
+- Trip.com 訂房連結以 `searchWord`（free text）帶入目的地，Trip.com 有時需 city id 才會正確解析；若實測轉址不理想，改在 `lodgingLinks.ts` 模板調整或加入城市代碼欄位。
+- Overpass 查詢結果快取放在 localStorage（規格 §5 只說本機快取；未放 IndexedDB）。
 - 匯入 ICS 的「含 GEO 建景點」規則、字串檢索等 UI 細節，留到 T8 再確認。
 - **規格缺口**：單日行程（無段）說可手動新增 Transfer，但 `Transfer.nodeType` 僅 outbound／inter-segment／inbound 且驗證要求 outbound 必須關聯第 1 段、inbound 必須關聯最後一段，因此單日行程目前無法建立合法的手動 Transfer；需規格決定新增 `manual` 節點型別或放寬無段時的關聯限制。
 - Skyscanner 模板以名稱 slug 帶入（中文地名會 URL 編碼），實務上 Skyscanner 需要機場／城市代碼；之後可擴充每段城市代碼欄位或直接在 `searchLinks.ts` 模板調整。
@@ -92,7 +102,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：10 files、124 tests passed（2026-12-17，含 T6）。
+- [證據] `npx vitest run`：13 files、145 tests passed（2026-12-17，含 T7）。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [限制] 尚無瀏覽器 DOM 實測與手機實機驗證。

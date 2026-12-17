@@ -37,6 +37,14 @@ export type LodgingPricing =
   | { mode: 'perNight'; amount: number; currency: string }
   | { mode: 'total'; amount: number; currency: string };
 
+export type StationKind = 'metro' | 'rail' | 'manual';
+
+export interface NearestStation {
+  name: string;
+  distanceKm: number;
+  kind: StationKind;
+}
+
 export interface Lodging {
   id: string;
   name: string;
@@ -48,6 +56,8 @@ export interface Lodging {
   pricing?: LodgingPricing | null;
   confirmationCode?: string;
   notes?: string;
+  /** 手動輸入的最近車站資訊（Overpass 查無資料或限流時的降級選項） */
+  nearestStation?: NearestStation | null;
 }
 
 export interface Place {

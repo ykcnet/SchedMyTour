@@ -9,7 +9,13 @@ import {
   newId,
 } from '../model/factories';
 import { cloneTripWithNewIds } from '../model/nodes';
-import type { CheckResult, Money, Transfer, TransferMode, Trip } from '../model/types';
+import type { CheckResult, Coord, Money, Segment, Transfer, TransferMode, Trip } from '../model/types';
+import {
+  LocalStorageStationCache,
+  lookupNearestStation,
+  type StationCache,
+  type StationLookupResult,
+} from '../services/overpass';
 import { parseExportJson, SCHEMA_VERSION, validateExportFile } from '../model/validate';
 import type { TripStore } from '../storage/db';
 import {
@@ -22,6 +28,8 @@ import {
 } from '../storage/export';
 import { el, type ElProps } from './dom';
 import { downloadText, exportFileName } from './files';
+import { buildLodgingUpdate, pricingModeOf, type LodgingFormInput } from './lodging';
+import { buildLodgingSearchLinks } from './lodgingLinks';
 import { buildSearchLinks, type SearchLink } from './searchLinks';
 import {
   buildSkeletonUpdate,
@@ -49,6 +57,31 @@ const TRANSFER_MODE_LABELS: Record<TransferMode, string> = {
   other: '其他',
 };
 
+let stationCacheInstance: StationCache | null | undefined;
+
+function getStationCache(): StationCache | undefined {
+  if (stationCacheInstance !== undefined) return stationCacheInstance ?? undefined;
+  try {
+    stationCacheInstance = typeof localStorage === 'undefined' ? null : new LocalStorageStationCache(localStorage);
+  } catch {
+    stationCacheInstance = null;
+  }
+  return stationCacheInstance ?? undefined;
+}
+
+function stationUnavailableText(reason: string): string {
+  switch (reason) {
+    case 'rate-limited':
+      return '伺服器限流';
+    case 'timeout':
+      return '連線逾時';
+    case 'network':
+      return '網路錯誤';
+    default:
+      return '服務錯誤';
+  }
+}
+
 interface ImportPending {
   incoming: Trip[];
   conflicts: ImportConflict[];
@@ -63,6 +96,8 @@ interface AppState {
   notice: string | null;
   creating: boolean;
   editingTransferId: string | null;
+  editingLodgingSegmentId: string | null;
+  stationLookups: Record<string, StationLookupResult | 'loading'>;
   importPending: ImportPending | null;
   importErrors: string[];
 }
@@ -108,6 +143,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     notice: null,
     creating: false,
     editingTransferId: null,
+    editingLodgingSegmentId: null,
+    stationLookups: {},
     importPending: null,
     importErrors: [],
   };
@@ -135,6 +172,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           onclick: () => {
             state.activeTripId = null;
             state.step = 1;
+            state.editingTransferId = null;
+            state.editingLodgingSegmentId = null;
             clearMessages();
             render();
           },
@@ -422,6 +461,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     state.step = 2;
     state.creating = false;
     state.editingTransferId = null;
+    state.editingLodgingSegmentId = null;
     clearMessages();
     render();
   }
@@ -522,6 +562,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             onclick: () => {
               state.step = step;
               state.editingTransferId = null;
+              state.editingLodgingSegmentId = null;
               clearMessages();
               render();
             },
@@ -536,6 +577,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     let content: HTMLElement;
     if (state.step === 2) content = renderStep2(trip);
     else if (state.step === 3) content = renderStep3(trip);
+    else if (state.step === 4) content = renderStep4(trip);
     else if (state.step === 7) content = renderCheckPreview(trip);
     else content = renderPlaceholder(state.step);
 
@@ -815,6 +857,384 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             class: 'btn btn-ghost',
             onclick: () => {
               state.editingTransferId = null;
+              render();
+            },
+          },
+          '取消',
+        ),
+      ),
+    );
+    return form;
+  }
+
+  // ---------- 步驟 4：住宿 ----------
+
+  function renderStep4(trip: Trip): HTMLElement {
+    if (trip.segments.length === 0) {
+      return el(
+        'section',
+        { class: 'card' },
+        el('h2', {}, '步驟 4：住宿'),
+        el('p', {}, '此行程沒有段；單日行程不需住宿。請先到步驟 2 建立段。'),
+      );
+    }
+    return el(
+      'section',
+      { class: 'step-section' },
+      el(
+        'div',
+        { class: 'card' },
+        el('h2', {}, '步驟 4：住宿'),
+        el(
+          'p',
+          { class: 'meta' },
+          '每段一筆住宿（一地一宿）。先用訂房連結查詢（Trip.com、Booking.com、Agoda、Google 住宿），選定後手動填回；最近軌道車站以 Overpass 查詢，查無資料或限流時可手動輸入車站名稱與距離。',
+        ),
+      ),
+      ...trip.segments.map((segment) => renderLodgingCard(trip, segment)),
+    );
+  }
+
+  async function queryStation(segmentId: string, coord: Coord): Promise<void> {
+    state.stationLookups = { ...state.stationLookups, [segmentId]: 'loading' };
+    render();
+    let result: StationLookupResult;
+    try {
+      result = await lookupNearestStation(coord, { cache: getStationCache() });
+    } catch {
+      result = { status: 'unavailable', reason: 'network' };
+    }
+    state.stationLookups = { ...state.stationLookups, [segmentId]: result };
+    render();
+  }
+
+  function renderLodgingCard(trip: Trip, segment: Segment): HTMLElement {
+    if (state.editingLodgingSegmentId === segment.id) return renderLodgingForm(trip, segment);
+    const lodging = segment.lodging;
+    const links = buildLodgingSearchLinks({
+      destinationName: segment.destinationName,
+      checkIn: lodging?.checkIn ?? segment.startDate,
+      checkOut: lodging?.checkOut ?? segment.endDate,
+      travelers: trip.travelers,
+      budgetPerNight: segment.lodgingBudgetPerNight ?? null,
+    });
+    const budget = segment.lodgingBudgetPerNight;
+
+    const details: string[] = [];
+    if (lodging) {
+      details.push(`入住 ${lodging.checkIn} → 退房 ${lodging.checkOut}`);
+      details.push(`座標 ${lodging.coord.lat}, ${lodging.coord.lng}`);
+      if (lodging.address) details.push(`地址：${lodging.address}`);
+      if (lodging.phone) details.push(`電話：${lodging.phone}`);
+      if (lodging.pricing) {
+        details.push(
+          `價格：${lodging.pricing.amount} ${lodging.pricing.currency}（${lodging.pricing.mode === 'perNight' ? '每晚單價' : '整段總價'}）`,
+        );
+      }
+      if (lodging.confirmationCode) details.push(`訂位代號：${lodging.confirmationCode}`);
+      if (lodging.notes) details.push(`備註：${lodging.notes}`);
+    }
+
+    const stationBox = el('div', { class: 'station-box' });
+    if (lodging) {
+      const manual = lodging.nearestStation;
+      if (manual) {
+        stationBox.append(
+          el('p', {}, `最近軌道車站（手動輸入）：${manual.name}，直線距離 ${manual.distanceKm.toFixed(1)} km`),
+        );
+      } else {
+        const lookup = state.stationLookups[segment.id];
+        if (lookup === 'loading') {
+          stationBox.append(el('p', { class: 'meta' }, '查詢最近車站中…'));
+        } else if (lookup?.status === 'found') {
+          const kindLabel = lookup.station.kind === 'metro' ? '捷運／地鐵站' : '火車站';
+          stationBox.append(
+            el('p', {}, `最近${kindLabel}：${lookup.station.name}，直線距離 ${lookup.station.distanceKm.toFixed(2)} km`),
+          );
+        } else if (lookup?.status === 'none') {
+          stationBox.append(el('p', {}, '無車站資料'));
+        } else if (lookup?.status === 'unavailable') {
+          stationBox.append(
+            el(
+              'p',
+              { class: 'meta' },
+              `無法取得車站資料（${stationUnavailableText(lookup.reason)}）；可在「編輯住宿」手動輸入車站名稱與距離。`,
+            ),
+          );
+        }
+        stationBox.append(
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-sm',
+              disabled: lookup === 'loading',
+              onclick: () =>
+                void queryStation(segment.id, {
+                  lat: lodging.coord.lat,
+                  lng: lodging.coord.lng,
+                }),
+            },
+            lookup ? '重新查詢最近車站' : '查詢最近車站',
+          ),
+        );
+      }
+    }
+
+    const linkNodes =
+      links.length > 0
+        ? el(
+            'div',
+            { class: 'link-group' },
+            el('span', { class: 'link-label' }, '訂房搜尋'),
+            ...links.map((link) =>
+              el(
+                'a',
+                { class: 'btn btn-sm', href: link.url, target: '_blank', rel: 'noopener noreferrer' },
+                link.label,
+              ),
+            ),
+          )
+        : el('p', { class: 'field-hint' }, '填入目的地與有效日期後會產生訂房搜尋連結。');
+
+    return el(
+      'article',
+      { class: 'card lodging-card' },
+      el(
+        'div',
+        { class: 'transfer-head' },
+        el(
+          'div',
+          {},
+          el('span', { class: 'tag' }, '住宿'),
+          el('h3', {}, segment.destinationName),
+        ),
+        el('span', { class: `badge ${lodging ? 'badge-done' : 'badge-draft'}` }, lodging ? '已填' : '未填'),
+      ),
+      el('p', { class: 'meta' }, `排程日 ${segment.startDate} ～ ${segment.endDate}（退房日）・時區 ${segment.timezone}`),
+      lodging
+        ? el('ul', { class: 'detail-list' }, ...details.map((line) => el('li', {}, line)))
+        : el(
+            'p',
+            { class: 'meta' },
+            `尚未填寫住宿；入住日預設 ${segment.startDate}、退房日預設 ${segment.endDate}。`,
+          ),
+      linkNodes,
+      budget
+        ? el(
+            'p',
+            { class: 'field-hint' },
+            `每晚住宿預算上限：${budget.amount} ${budget.currency}（各訂房網站查詢參數不一，預算請於網站上手動篩選）。`,
+          )
+        : null,
+      lodging ? stationBox : null,
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary',
+            onclick: () => {
+              state.editingLodgingSegmentId = segment.id;
+              clearMessages();
+              render();
+            },
+          },
+          lodging ? '編輯住宿' : '新增住宿',
+        ),
+      ),
+    );
+  }
+
+  function renderLodgingForm(trip: Trip, segment: Segment): HTMLElement {
+    const lodging = segment.lodging;
+    const errBox = el('div', { class: 'banner banner-error', hidden: true, role: 'alert' });
+    const field = (label: string, control: HTMLElement, hint?: string): HTMLElement =>
+      el(
+        'label',
+        { class: 'field' },
+        el('span', { class: 'field-label' }, label),
+        control,
+        hint ? el('span', { class: 'field-hint' }, hint) : null,
+      );
+    const textInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
+      el('input', { type: 'text', name, value, ...extra });
+    const numberInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
+      el('input', { type: 'number', name, value, ...extra });
+
+    const pricingMode = pricingModeOf(lodging);
+    const modeOptions: Array<[LodgingFormInput['pricingMode'], string]> = [
+      ['none', '不填價格'],
+      ['perNight', '每晚單價'],
+      ['total', '整段住宿總價'],
+    ];
+
+    const form = el(
+      'form',
+      {
+        class: 'card form',
+        dataset: { lodgingForm: segment.id },
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          errBox.hidden = true;
+          const valueOf = (name: string): string =>
+            form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+              `[name="${name}"]`,
+            )?.value.trim() ?? '';
+          const input: LodgingFormInput = {
+            name: valueOf('name'),
+            lat: valueOf('lat'),
+            lng: valueOf('lng'),
+            checkIn: valueOf('checkIn'),
+            checkOut: valueOf('checkOut'),
+            address: valueOf('address'),
+            phone: valueOf('phone'),
+            pricingMode: (valueOf('pricingMode') || 'none') as LodgingFormInput['pricingMode'],
+            pricingAmount: valueOf('pricingAmount'),
+            pricingCurrency: valueOf('pricingCurrency'),
+            confirmationCode: valueOf('confirmationCode'),
+            notes: valueOf('notes'),
+            stationName: valueOf('stationName'),
+            stationDistanceKm: valueOf('stationDistanceKm'),
+          };
+          let updated: Trip;
+          try {
+            updated = buildLodgingUpdate(trip, segment.id, input);
+          } catch (error) {
+            showErrors(errBox, [errorMessage(error)]);
+            return;
+          }
+          const validation = validateExportFile(buildExportFile([updated]));
+          if (!validation.ok) {
+            showErrors(
+              errBox,
+              validation.errors.map((e) => e.replace(/^trips\[\d+\]\.?/, '')),
+            );
+            return;
+          }
+          void (async () => {
+            try {
+              await store.saveTrip(updated);
+              state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
+              const nextLookups = { ...state.stationLookups };
+              delete nextLookups[segment.id];
+              state.stationLookups = nextLookups;
+              state.editingLodgingSegmentId = null;
+              state.error = null;
+              state.notice = `已儲存「${segment.destinationName}」住宿`;
+              render();
+            } catch (error) {
+              showErrors(errBox, [errorMessage(error)]);
+            }
+          })();
+        },
+      },
+      el('h2', {}, `住宿：${segment.destinationName}`),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field('住宿名稱', textInput('name', lodging?.name ?? '', { required: true })),
+        field('地址（選填）', textInput('address', lodging?.address ?? '')),
+      ),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field(
+          '緯度（十進位度數）',
+          numberInput('lat', lodging ? String(lodging.coord.lat) : '', {
+            step: 'any',
+            placeholder: '35.6812',
+            required: true,
+          }),
+        ),
+        field(
+          '經度（十進位度數）',
+          numberInput('lng', lodging ? String(lodging.coord.lng) : '', {
+            step: 'any',
+            placeholder: '139.7671',
+            required: true,
+          }),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field(
+          '入住日期',
+          el('input', { type: 'date', name: 'checkIn', value: lodging?.checkIn ?? segment.startDate, required: true }),
+        ),
+        field(
+          '退房日期',
+          el('input', { type: 'date', name: 'checkOut', value: lodging?.checkOut ?? segment.endDate, required: true }),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field('電話（選填）', textInput('phone', lodging?.phone ?? '')),
+        field('訂位代號（選填）', textInput('confirmationCode', lodging?.confirmationCode ?? '')),
+      ),
+      el(
+        'div',
+        { class: 'grid-3' },
+        field(
+          '計價方式',
+          el(
+            'select',
+            { name: 'pricingMode' },
+            ...modeOptions.map(([value, label]) =>
+              el('option', { value, selected: pricingMode === value }, label),
+            ),
+          ),
+        ),
+        field(
+          '金額（選填）',
+          numberInput('pricingAmount', lodging?.pricing ? String(lodging.pricing.amount) : '', {
+            min: '0',
+            step: '0.01',
+            placeholder: '0',
+          }),
+        ),
+        field('幣別', textInput('pricingCurrency', lodging?.pricing?.currency ?? trip.primaryCurrency, { maxlength: 3 })),
+      ),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field(
+          '手動車站名稱（選填）',
+          textInput('stationName', lodging?.nearestStation?.name ?? '', {
+            placeholder: '查無資料時再填',
+          }),
+        ),
+        field(
+          '手動車站直線距離（km）',
+          numberInput(
+            'stationDistanceKm',
+            lodging?.nearestStation ? String(lodging.nearestStation.distanceKm) : '',
+            { min: '0', step: '0.01', placeholder: '0.35' },
+          ),
+        ),
+      ),
+      field('備註', el('textarea', { name: 'notes', rows: 2, value: lodging?.notes ?? '' })),
+      el(
+        'p',
+        { class: 'field-hint' },
+        '手動車站欄位留空時，儲存後可按「查詢最近車站」用 Overpass 查詢；填了車站名稱就必須同時填距離。',
+      ),
+      errBox,
+      el(
+        'div',
+        { class: 'actions' },
+        el('button', { type: 'submit', class: 'btn btn-primary' }, '儲存'),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost',
+            onclick: () => {
+              state.editingLodgingSegmentId = null;
               render();
             },
           },
