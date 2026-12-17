@@ -11,10 +11,12 @@ function sortSegments(segments: Segment[]): Segment[] {
  */
 export function syncAutoTransfers(trip: Trip, segments: Segment[] = trip.segments): Transfer[] {
   const ordered = sortSegments(segments);
-  if (ordered.length === 0) return [];
+  const existing = trip.transfers;
+  // 手動交通（單日行程用）不屬於自動節點，同步時一律保留
+  const manual = existing.filter((t) => t.nodeType === 'manual');
+  if (ordered.length === 0) return manual;
 
   const originTz = trip.origin.timezone;
-  const existing = trip.transfers;
   const take = (nodeType: Transfer['nodeType'], fromId: string | null, toId: string | null): Transfer | undefined =>
     existing.find((t) => t.nodeType === nodeType && t.fromSegmentId === fromId && t.toSegmentId === toId);
 
@@ -88,6 +90,7 @@ export function syncAutoTransfers(trip: Trip, segments: Segment[] = trip.segment
         }),
   );
 
+  result.push(...manual);
   return result;
 }
 

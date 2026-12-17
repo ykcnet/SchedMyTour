@@ -1,3 +1,4 @@
+import { createTransfer } from '../model/factories';
 import type { Money, Transfer, TransferMode, Trip } from '../model/types';
 
 export interface TransferFormInput {
@@ -21,6 +22,32 @@ export interface TransferFormInput {
 
 export function isCompleteTransfer(transfer: Transfer): boolean {
   return Boolean(transfer.mode && transfer.departure && transfer.arrival);
+}
+
+/**
+ * 新增一筆手動城市間交通（單日行程用；不關聯任何段，fromSegmentId／toSegmentId 皆為 null）。
+ * 以草稿建立，目的地名稱先放佔位文字，使用者在表單中填入實際內容。
+ */
+export function addManualTransfer(
+  trip: Trip,
+  now: Date = new Date(),
+): { trip: Trip; transfer: Transfer } {
+  const transfer = createTransfer({
+    nodeType: 'manual',
+    fromSegmentId: null,
+    toSegmentId: null,
+    originName: trip.origin.name,
+    originTimezone: trip.origin.timezone,
+    destinationName: '目的地',
+    destinationTimezone: trip.origin.timezone,
+    mode: null,
+    departure: null,
+    arrival: null,
+  });
+  return {
+    trip: { ...trip, transfers: [...trip.transfers, transfer], updatedAt: now.toISOString() },
+    transfer,
+  };
 }
 
 /** 將表單內容套用到指定的城市間交通記錄；未填的選填欄位存為 null 或空字串 */

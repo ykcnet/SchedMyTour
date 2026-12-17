@@ -101,6 +101,91 @@ export function parsePastedText(text: string): ParsedImport {
   return { places, unparsed };
 }
 
+const SHORT_LINK_RE = /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs)\//i;
+
+export function isMapsShortLink(line: string): boolean {
+  return SHORT_LINK_RE.test(line.trim());
+}
+
+export interface ResolveShortLinkOptions {
+  fetchFn?: typeof fetch;
+  timeoutMs?: number;
+}
+
+/**
+ * 嘗試展開 Google Maps 短連結（maps.app.goo.gl／goo.gl/maps／g.co/kgs）：
+ * 以 fetch follow redirect 取得最終網址。瀏覽器可能因跨來源（CORS）限制而失敗，
+ * 失敗時回傳 null，由呼叫端在未解析清單提示使用者改貼完整連結。
+ */
+export async function resolveMapsShortLink(
+  url: string,
+  options: ResolveShortLinkOptions = {},
+): Promise<string | null> {
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchFn(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    const finalUrl = response.url;
+    if (typeof finalUrl === 'string' && finalUrl !== '' && finalUrl !== url) return finalUrl;
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface PasteParseAsyncOptions {
+  resolveShortLink?: (url: string) => Promise<string | null>;
+}
+
+/**
+ * 非同步解析貼上的文字：與 parsePastedText 相同，但會先嘗試展開 Google Maps 短連結。
+ * 展開失敗或展開後沒有座標的短連結會列在 unparsed 並附原因。
+ */
+export async function parsePastedTextResolvingShortLinks(
+  text: string,
+  options: PasteParseAsyncOptions = {},
+): Promise<ParsedImport> {
+  const places: ParsedPlace[] = [];
+  const unparsed: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === '') continue;
+    if (SHORT_LINK_RE.test(line)) {
+      let expanded: string | null = null;
+      const resolver = options.resolveShortLink;
+      if (resolver) {
+        try {
+          expanded = await resolver(line);
+        } catch {
+          expanded = null;
+        }
+      }
+      if (expanded) {
+        const parsed = parseMapUrl(expanded) ?? parseMapUrl(expanded.replace(/\\u0026/g, '&'));
+        if (parsed) places.push(parsed);
+        else unparsed.push(`${line}（短連結已展開但找不到座標，請開啟後改貼完整連結）`);
+      } else {
+        unparsed.push(
+          `${line}（短連結無法自動展開：瀏覽器跨來源限制或網路失敗，請開啟後改貼完整連結）`,
+        );
+      }
+      continue;
+    }
+    const parsed = parseMapUrl(line) ?? parseCoordOnlyLine(line) ?? parseNameWithCoord(line);
+    if (parsed) places.push(parsed);
+    else unparsed.push(line);
+  }
+  return { places, unparsed };
+}
+
 // ---------- KML ----------
 
 function decodeXmlEntities(value: string): string {

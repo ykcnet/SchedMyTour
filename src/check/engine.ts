@@ -314,6 +314,9 @@ function checkC2(trip: Trip): CheckResult[] {
       out.push(error('C2', 3, `城市間交通${label}抵達時間必須晚於出發時間`, { transferId: t.id }));
     }
 
+    // 手動交通（單日行程）沒有關聯段，略過日期銜接檢查；時序與重疊仍由下方檢查
+    if (t.nodeType === 'manual') continue;
+
     if (t.nodeType === 'outbound') {
       if (tt.depDate !== trip.startDate) {
         out.push(error('C2', 3, `去程出發日 ${tt.depDate} 與行程起始日 ${trip.startDate} 不一致`, { transferId: t.id }));

@@ -17,7 +17,7 @@ export interface Money {
 
 export type TransferMode = 'plane' | 'hsr' | 'train' | 'bus' | 'other';
 export type DayTripMode = 'hsr' | 'train' | 'bus' | 'drive' | 'other';
-export type NodeType = 'outbound' | 'inter-segment' | 'inbound';
+export type NodeType = 'outbound' | 'inter-segment' | 'inbound' | 'manual';
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
 export type DayHours =

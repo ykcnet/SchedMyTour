@@ -5,7 +5,7 @@ import {
   createSegment,
   createTrip,
 } from '../model/factories';
-import type { CheckResult, Trip } from '../model/types';
+import type { CheckResult, Transfer, Trip } from '../model/types';
 import { makeTrip } from '../test/fixtures';
 import { estimateTravelMinutes, haversineKm, runChecks } from './engine';
 
@@ -262,6 +262,76 @@ describe('C2 日期與交通銜接', () => {
     expect(c2.some((r) => r.severity === 'error' && r.message.includes('單日行程不得建立段'))).toBe(
       true,
     );
+  });
+});
+
+describe('手動城市間交通 manual（單日行程）', () => {
+  function singleDayTrip(): Trip {
+    const trip = makeTrip();
+    trip.startDate = '2026-04-01';
+    trip.endDate = '2026-04-01';
+    trip.segments = [];
+    trip.transfers = [];
+    return trip;
+  }
+
+  function manualTransfer(overrides: Partial<Transfer> = {}): Transfer {
+    return {
+      id: crypto.randomUUID(),
+      nodeType: 'manual',
+      fromSegmentId: null,
+      toSegmentId: null,
+      mode: 'train',
+      originName: '台北',
+      originTimezone: 'Asia/Taipei',
+      destinationName: '台中',
+      destinationTimezone: 'Asia/Taipei',
+      departure: '2026-04-01T08:00',
+      arrival: '2026-04-01T10:00',
+      price: null,
+      ...overrides,
+    };
+  }
+
+  it('manual 草稿 → C2 警告，不報日期銜接錯誤', () => {
+    const trip = singleDayTrip();
+    trip.transfers.push(manualTransfer({ arrival: null }));
+    const results = runChecks(trip);
+    expect(withSeverity(results, 'error')).toEqual([]);
+    expect(byCode(results, 'C2').some((r) => r.severity === 'warning' && r.message.includes('草稿'))).toBe(true);
+  });
+
+  it('單日行程完整 manual 記錄：無錯誤或警告（只剩 R1／R2 提醒）', () => {
+    const trip = singleDayTrip();
+    trip.transfers.push(manualTransfer());
+    const results = runChecks(trip);
+    expect(withSeverity(results, 'error')).toEqual([]);
+    expect(withSeverity(results, 'warning')).toEqual([]);
+    expect(byCode(results, 'R1')).toHaveLength(1);
+    expect(byCode(results, 'R2')).toHaveLength(1);
+  });
+
+  it('manual 抵達未晚於出發 → 錯誤；與其他 Transfer 重疊 → 錯誤', () => {
+    const trip = singleDayTrip();
+    trip.transfers.push(manualTransfer({ arrival: '2026-04-01T07:00' }));
+    expect(
+      byCode(runChecks(trip), 'C2').some((r) => r.severity === 'error' && r.message.includes('抵達時間必須晚於出發時間')),
+    ).toBe(true);
+
+    const multi = makeTrip();
+    multi.transfers.push(
+      manualTransfer({
+        originName: '東京',
+        destinationName: '橫濱',
+        originTimezone: 'Asia/Tokyo',
+        destinationTimezone: 'Asia/Tokyo',
+        departure: '2026-04-04T09:30',
+        arrival: '2026-04-04T10:30',
+      }),
+    );
+    expect(
+      byCode(runChecks(multi), 'C2').some((r) => r.severity === 'error' && r.message.includes('時間重疊')),
+    ).toBe(true);
   });
 });
 

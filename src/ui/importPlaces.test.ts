@@ -4,11 +4,14 @@ import { buildExportFile } from '../storage/export';
 import { makeTrip } from '../test/fixtures';
 import {
   addImportedPlaces,
+  isMapsShortLink,
   parseCsv,
   parseIcs,
   parseImportFile,
   parseKml,
   parsePastedText,
+  parsePastedTextResolvingShortLinks,
+  resolveMapsShortLink,
 } from './importPlaces';
 
 describe('貼上文字或連結解析', () => {
@@ -47,6 +50,77 @@ describe('貼上文字或連結解析', () => {
     expect(result.places).toEqual([
       { name: 'Tokyo Tower', coord: { lat: 35.6586, lng: 139.7454 } },
     ]);
+  });
+});
+
+describe('Google Maps 短連結展開', () => {
+  it('isMapsShortLink 辨識三種短連結格式', () => {
+    expect(isMapsShortLink('https://maps.app.goo.gl/abc123')).toBe(true);
+    expect(isMapsShortLink('https://goo.gl/maps/xyz')).toBe(true);
+    expect(isMapsShortLink('https://g.co/kgs/xyz')).toBe(true);
+    expect(isMapsShortLink('https://www.google.com/maps/place/A/@35.7,139.7')).toBe(false);
+    expect(isMapsShortLink('東京站 35.68, 139.76')).toBe(false);
+  });
+
+  it('非同步解析會以 resolver 展開短連結，同時保留其他行', async () => {
+    const expanded =
+      'https://www.google.com/maps/place/%E6%B7%BA%E8%8D%89%E5%AF%BA/@35.7148,139.7967,17z/data=!3m1!4b1';
+    const result = await parsePastedTextResolvingShortLinks(
+      ['https://maps.app.goo.gl/abc123', 'https://maps.app.goo.gl/fail', '東京站 35.6812, 139.7671', 'random text'].join('\n'),
+      {
+        resolveShortLink: async (url) => (url.endsWith('/abc123') ? expanded : null),
+      },
+    );
+    expect(result.places).toEqual([
+      { name: '淺草寺', coord: { lat: 35.7148, lng: 139.7967 } },
+      { name: '東京站', coord: { lat: 35.6812, lng: 139.7671 } },
+    ]);
+    expect(result.unparsed).toHaveLength(2);
+    expect(result.unparsed[0]).toContain('短連結無法自動展開');
+    expect(result.unparsed[1]).toBe('random text');
+  });
+
+  it('短連結展開後沒有座標、未提供 resolver 或 resolver 丟錯時列在未解析', async () => {
+    const noCoord = await parsePastedTextResolvingShortLinks('https://maps.app.goo.gl/x', {
+      resolveShortLink: async () => 'https://www.google.com/maps/place/Somewhere/',
+    });
+    expect(noCoord.places).toEqual([]);
+    expect(noCoord.unparsed[0]).toContain('短連結已展開但找不到座標');
+
+    const noResolver = await parsePastedTextResolvingShortLinks('https://goo.gl/maps/x');
+    expect(noResolver.unparsed[0]).toContain('短連結無法自動展開');
+
+    const throws = await parsePastedTextResolvingShortLinks('https://g.co/kgs/x', {
+      resolveShortLink: async () => {
+        throw new Error('CORS');
+      },
+    });
+    expect(throws.unparsed[0]).toContain('短連結無法自動展開');
+  });
+
+  it('resolveMapsShortLink 讀取重新導向後的最終網址；失敗回傳 null', async () => {
+    const finalUrl = 'https://www.google.com/maps/place/A/@35.7,139.7';
+    const okFetch = (async () => ({ url: finalUrl })) as unknown as typeof fetch;
+    expect(await resolveMapsShortLink('https://maps.app.goo.gl/a', { fetchFn: okFetch })).toBe(finalUrl);
+
+    const unchanged = (async () => ({ url: 'https://maps.app.goo.gl/a' })) as unknown as typeof fetch;
+    expect(await resolveMapsShortLink('https://maps.app.goo.gl/a', { fetchFn: unchanged })).toBeNull();
+
+    const empty = (async () => ({ url: '' })) as unknown as typeof fetch;
+    expect(await resolveMapsShortLink('https://maps.app.goo.gl/a', { fetchFn: empty })).toBeNull();
+
+    const failing = (async () => {
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    expect(await resolveMapsShortLink('https://maps.app.goo.gl/a', { fetchFn: failing })).toBeNull();
+
+    const hanging = ((_url: RequestInfo | URL, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      })) as typeof fetch;
+    expect(
+      await resolveMapsShortLink('https://maps.app.goo.gl/a', { fetchFn: hanging, timeoutMs: 10 }),
+    ).toBeNull();
   });
 });
 

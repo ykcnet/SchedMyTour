@@ -15,20 +15,32 @@ export interface DayTripFormInput {
 
 const DAYTRIP_MODES: DayTripMode[] = ['hsr', 'train', 'bus', 'drive', 'other'];
 
+/**
+ * 新增或更新當日往返設定：
+ * - 不傳 editingDayTripId：新增一筆，日期不可與既有設定重複
+ * - 傳 editingDayTripId：更新該筆（保留 id），可改到沒有其他設定的日期
+ */
 export function buildDayTripUpsert(
   trip: Trip,
   segmentId: string,
   input: DayTripFormInput,
   now: Date = new Date(),
+  editingDayTripId?: string,
 ): Trip {
   const updated = structuredClone(trip);
   const segment = updated.segments.find((s) => s.id === segmentId);
   if (!segment) throw new Error('找不到對應的段');
 
+  const existing =
+    editingDayTripId !== undefined
+      ? segment.dayTrips.find((d) => d.id === editingDayTripId)
+      : undefined;
+  if (editingDayTripId !== undefined && !existing) throw new Error('找不到當日往返設定');
+
   if (!isValidLocalDate(input.date) || input.date < segment.startDate || input.date >= segment.endDate) {
     throw new Error('當日往返日日期必須落在該段排程日內');
   }
-  if (segment.dayTrips.some((d) => d.date === input.date)) {
+  if (segment.dayTrips.some((d) => d.date === input.date && d.id !== editingDayTripId)) {
     throw new Error('該日期已有當日往返設定，請先移除再新增');
   }
 
@@ -67,7 +79,7 @@ export function buildDayTripUpsert(
   }
 
   const dayTrip: DayTrip = {
-    id: newId(),
+    id: existing?.id ?? newId(),
     segmentId,
     date: input.date,
     mode: input.mode,
@@ -77,7 +89,11 @@ export function buildDayTripUpsert(
     roundTripMinutes,
     notes: clean(input.notes),
   };
-  segment.dayTrips.push(dayTrip);
+  if (existing) {
+    segment.dayTrips = segment.dayTrips.map((d) => (d.id === existing.id ? dayTrip : d));
+  } else {
+    segment.dayTrips.push(dayTrip);
+  }
   segment.dayTrips.sort((a, b) => a.date.localeCompare(b.date));
   updated.updatedAt = now.toISOString();
   return updated;

@@ -14,6 +14,7 @@ import { cloneTripWithNewIds } from '../model/nodes';
 import type {
   CheckResult,
   Coord,
+  DayTrip,
   DayTripMode,
   Money,
   Place,
@@ -59,7 +60,8 @@ import { downloadText, exportFileName } from './files';
 import {
   addImportedPlaces,
   parseImportFile,
-  parsePastedText,
+  parsePastedTextResolvingShortLinks,
+  resolveMapsShortLink,
   type ParsedImport,
 } from './importPlaces';
 import { buildItineraryDays, googleMapsPlaceUrl } from './itinerary';
@@ -89,7 +91,12 @@ import {
   type SkeletonSegmentInput,
 } from './skeleton';
 import { computeStepStatuses, STEP_STATUS_TEXT, STEP_TITLES } from './status';
-import { buildTransferUpdate, isCompleteTransfer, type TransferFormInput } from './transfer';
+import {
+  addManualTransfer,
+  buildTransferUpdate,
+  isCompleteTransfer,
+  type TransferFormInput,
+} from './transfer';
 import {
   buildLegActualUpdate,
   buildSegmentTransitDays,
@@ -101,6 +108,7 @@ const TRANSFER_NODE_LABELS: Record<Transfer['nodeType'], string> = {
   outbound: '去程',
   'inter-segment': '段間移動',
   inbound: '回程',
+  manual: '手動交通',
 };
 
 const TRANSFER_MODE_LABELS: Record<TransferMode, string> = {
@@ -180,7 +188,7 @@ interface AppState {
   importSegmentId: string | null;
   importPreview: (ParsedImport & { segmentId: string }) | null;
   placeSearch: PlaceSearchState | null;
-  dayTripForm: { segmentId: string; date: string } | null;
+  dayTripForm: { segmentId: string; date: string; dayTripId?: string } | null;
   checkFilter: 'all' | 'error' | 'warning' | 'info';
   importPending: ImportPending | null;
   importErrors: string[];
@@ -758,32 +766,77 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
   // ---------- 步驟 3：城市間交通 ----------
 
+  async function handleAddManualTransfer(): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    const { trip: updated, transfer } = addManualTransfer(trip);
+    state.editingTransferId = transfer.id;
+    state.error = null;
+    await saveTripUpdate(updated, '已新增手動交通（請填寫交通方式與時間）');
+  }
+
+  async function handleRemoveManualTransfer(transfer: Transfer): Promise<void> {
+    if (transfer.nodeType !== 'manual') return;
+    if (!window.confirm('確定刪除這筆手動交通記錄？')) return;
+    const trip = currentTrip();
+    if (!trip) return;
+    const updated: Trip = {
+      ...trip,
+      transfers: trip.transfers.filter((t) => t.id !== transfer.id),
+      updatedAt: new Date().toISOString(),
+    };
+    await saveTripUpdate(updated, '已刪除手動交通記錄');
+  }
+
   function renderStep3(trip: Trip): HTMLElement {
+    const singleDay = trip.startDate === trip.endDate;
+    const intro = el(
+      'div',
+      { class: 'card' },
+      el('h2', {}, '步驟 3：城市間交通'),
+      el(
+        'p',
+        { class: 'meta' },
+        '不串接任何票價 API：先用搜尋／訂票連結查詢，選定後手動填回。未填齊交通方式與時間的節點標示為「草稿」，檢查引擎只提示警告。',
+      ),
+      singleDay
+        ? el(
+            'div',
+            { class: 'actions' },
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-sm',
+                onclick: () => void handleAddManualTransfer(),
+              },
+              '新增手動交通',
+            ),
+          )
+        : null,
+    );
     if (trip.transfers.length === 0) {
       return el(
         'section',
-        { class: 'card' },
-        el('h2', {}, '步驟 3：城市間交通'),
+        { class: 'step-section' },
+        intro,
         el(
-          'p',
-          {},
-          '此行程目前沒有城市間交通節點。非單日行程請先到步驟 2 建立段，系統會自動產生去程、段間與回程節點。',
+          'div',
+          { class: 'card' },
+          el(
+            'p',
+            {},
+            singleDay
+              ? '單日行程不會自動產生城市間交通節點；可用上方「新增手動交通」手動記錄班次或車程。'
+              : '此行程目前沒有城市間交通節點。非單日行程請先到步驟 2 建立段，系統會自動產生去程、段間與回程節點。',
+          ),
         ),
       );
     }
     return el(
       'section',
       { class: 'step-section' },
-      el(
-        'div',
-        { class: 'card' },
-        el('h2', {}, '步驟 3：城市間交通'),
-        el(
-          'p',
-          { class: 'meta' },
-          '不串接任何票價 API：先用搜尋／訂票連結查詢，選定後手動填回。未填齊交通方式與時間的節點標示為「草稿」，檢查引擎只提示警告。',
-        ),
-      ),
+      intro,
       ...trip.transfers.map((transfer) => renderTransferCard(trip, transfer)),
     );
   }
@@ -861,6 +914,17 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           },
           '編輯／填寫',
         ),
+        transfer.nodeType === 'manual'
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-danger btn-sm',
+                onclick: () => void handleRemoveManualTransfer(transfer),
+              },
+              '刪除',
+            )
+          : null,
       ),
     );
   }
@@ -1603,7 +1667,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       setImportPreview(segmentId, { places: [], unparsed: [], error: '請先貼上文字或連結' });
       return;
     }
-    setImportPreview(segmentId, parsePastedText(text));
+    void (async () => {
+      const parsed = await parsePastedTextResolvingShortLinks(text, {
+        resolveShortLink: (url) => resolveMapsShortLink(url),
+      });
+      if (state.importSegmentId !== segmentId) return;
+      setImportPreview(segmentId, parsed);
+    })();
   }
 
   async function handleConfirmImport(segmentId: string): Promise<void> {
@@ -1787,7 +1857,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'p',
           { class: 'field-hint' },
-          '支援 Google Maps 分享連結（短連結無法解析）、經緯度座標、「名稱 + 座標」多行清單、KML、CSV（name／lat／lng 欄）與 ICS（含 GEO 的事件；無 GEO 只列預覽）。',
+          '支援 Google Maps 分享連結（maps.app.goo.gl 等短連結會嘗試線上展開；若被瀏覽器跨來源限制擋住，請開啟後改貼完整連結）、經緯度座標、「名稱 + 座標」多行清單、KML、CSV（name／lat／lng 欄）與 ICS（含 GEO 的事件；無 GEO 只列預覽）。',
         ),
       );
     }
@@ -1937,6 +2007,23 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               'button',
               {
                 type: 'button',
+                class: 'btn btn-sm',
+                onclick: () => {
+                  state.dayTripForm = { segmentId: segment.id, date, dayTripId: dayTrip.id };
+                  state.addingPlaceSegmentId = null;
+                  state.editingPlaceId = null;
+                  clearMessages();
+                  render();
+                },
+              },
+              '編輯當日往返',
+            )
+          : null,
+        dayTrip
+          ? el(
+              'button',
+              {
+                type: 'button',
                 class: 'btn btn-ghost btn-sm',
                 onclick: () => void handleRemoveDayTrip(segment.id, date),
               },
@@ -1960,7 +2047,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ),
     );
     if (state.dayTripForm?.segmentId === segment.id && state.dayTripForm.date === date) {
-      box.append(renderDayTripForm(trip, segment, date));
+      const editingDayTrip = state.dayTripForm.dayTripId
+        ? (segment.dayTrips.find((d) => d.id === state.dayTripForm!.dayTripId) ?? null)
+        : null;
+      box.append(renderDayTripForm(trip, segment, date, editingDayTrip));
     }
 
     if (assigned.length === 0) {
@@ -2273,7 +2363,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     return form;
   }
 
-  function renderDayTripForm(trip: Trip, segment: Segment, date: string): HTMLElement {
+  function renderDayTripForm(
+    trip: Trip,
+    segment: Segment,
+    date: string,
+    editing: DayTrip | null = null,
+  ): HTMLElement {
     const errBox = el('div', { class: 'banner banner-error', hidden: true, role: 'alert' });
     const field = (label: string, control: HTMLElement, hint?: string): HTMLElement =>
       el(
@@ -2287,11 +2382,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       el('input', { type: 'text', name, value, ...extra });
     const numberInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
       el('input', { type: 'number', name, value, ...extra });
+    const currentMode: DayTripMode = editing?.mode ?? 'train';
     const modeSelect = el(
       'select',
       { name: 'dtMode' },
       ...(['hsr', 'train', 'bus', 'drive', 'other'] as DayTripMode[]).map((mode) =>
-        el('option', { value: mode, selected: mode === 'train' }, DAYTRIP_MODE_LABELS[mode]),
+        el('option', { value: mode, selected: mode === currentMode }, DAYTRIP_MODE_LABELS[mode]),
       ),
     );
 
@@ -2337,7 +2433,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           };
           let updated: Trip;
           try {
-            updated = buildDayTripUpsert(trip, segment.id, input);
+            updated = buildDayTripUpsert(trip, segment.id, input, new Date(), editing?.id);
           } catch (error) {
             showErrors(errBox, [errorMessage(error)]);
             return;
@@ -2356,7 +2452,9 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
               state.dayTripForm = null;
               state.error = null;
-              state.notice = `已設定 ${date} 為當日往返日`;
+              state.notice = editing
+                ? `已更新 ${date} 的當日往返設定`
+                : `已設定 ${date} 為當日往返日`;
               render();
             } catch (error) {
               showErrors(errBox, [errorMessage(error)]);
@@ -2364,7 +2462,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           })();
         },
       },
-      el('h5', {}, `當日往返日設定：${date}`),
+      el('h5', {}, editing ? `編輯當日往返日：${date}` : `當日往返日設定：${date}`),
       el(
         'div',
         { class: 'coord-search-field' },
@@ -2375,21 +2473,48 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         'div',
         { class: 'grid-2' },
         field('主要交通方式', modeSelect),
-        field('目的地中心點名稱', textInput('dtCenterName', '', { placeholder: '例如：鎌倉站', required: true })),
-        field('中心點緯度', numberInput('dtCenterLat', '', { step: 'any', placeholder: '35.3192', required: true })),
-        field('中心點經度', numberInput('dtCenterLng', '', { step: 'any', placeholder: '139.5504', required: true })),
+        field(
+          '目的地中心點名稱',
+          textInput('dtCenterName', editing?.centerName ?? '', { placeholder: '例如：鎌倉站', required: true }),
+        ),
+        field(
+          '中心點緯度',
+          numberInput('dtCenterLat', editing ? String(editing.centerCoord.lat) : '', {
+            step: 'any',
+            placeholder: '35.3192',
+            required: true,
+          }),
+        ),
+        field(
+          '中心點經度',
+          numberInput('dtCenterLng', editing ? String(editing.centerCoord.lng) : '', {
+            step: 'any',
+            placeholder: '139.5504',
+            required: true,
+          }),
+        ),
         field(
           '當日往返半徑（km）',
-          numberInput('dtRadiusKm', '3', { min: '0.1', step: '0.1', required: true }),
+          numberInput('dtRadiusKm', editing ? String(editing.radiusKm) : '3', {
+            min: '0.1',
+            step: '0.1',
+            required: true,
+          }),
           '預設 3 km；該天景點改以中心點為圓心檢查。',
         ),
         field(
           '來回交通時間（分鐘，選填）',
-          numberInput('dtRoundTripMinutes', '', { min: '0', step: '5', placeholder: '未填' }),
+          numberInput(
+            'dtRoundTripMinutes',
+            editing && editing.roundTripMinutes !== null && editing.roundTripMinutes !== undefined
+              ? String(editing.roundTripMinutes)
+              : '',
+            { min: '0', step: '5', placeholder: '未填' },
+          ),
           '未填時 C4 會發出警告並以 0 計。',
         ),
       ),
-      field('備註', el('textarea', { name: 'dtNotes', rows: 2, value: '' })),
+      field('備註', el('textarea', { name: 'dtNotes', rows: 2, value: editing?.notes ?? '' })),
       errBox,
       el(
         'div',

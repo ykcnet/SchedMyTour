@@ -77,12 +77,18 @@
   - **Agoda 修正**：原 `/search?textToSearch=...` 會被轉到首頁且參數消失；依 2026 實測格式改為 `https://www.agoda.com/?textToSearch=...&checkIn=...&checkOut=...&los=<晚數>&rooms=1&adults=<人數>`（`los` 以 `diffDays` 計算）。
   - **日本高速巴士連結修正**：`https://www.j-bus.co.jp/` 在本機 TLS 連線失敗，改用 `https://www.kakuyasubus.jp/`（HTTP 200）。
 
+- [已做] **後續改進（當日往返編輯、短連結展開、單日行程 manual Transfer）**：
+  - **當日往返編輯**：`buildDayTripUpsert` 新增可選 `editingDayTripId`（保留 id；改日期時排除自身、不可與其他設定撞期；找不到 id 出錯）；`app.ts` 當日往返卡片新增「編輯當日往返」按鈕，表單預填既有值並以更新模式儲存（日期固定，如需換日可移除後重加或改資料）。
+  - **Google Maps 短連結展開**：`importPlaces.ts` 新增 `isMapsShortLink`、`resolveMapsShortLink`（fetch follow redirect、8 秒逾時）、`parsePastedTextResolvingShortLinks`；`app.ts` 貼上解析改用非同步版本，短連結展開失敗或展開後無座標會列在未解析並附原因（瀏覽器 CORS 可能擋住，屬盡力而為）。
+  - **單日行程手動 Transfer**：`NodeType` 新增 `'manual'`（`fromSegmentId`／`toSegmentId` 皆為 `null`）；驗證器新增 manual 規則；C2 對 manual 略過日期銜接但保留草稿、時序與重疊檢查；`syncAutoTransfers` 同步時保留 manual（含無段情況）；`transfer.ts` 新增 `addManualTransfer`；步驟 3 單日行程顯示「新增手動交通」按鈕並可編輯／刪除；規格書更新 3.2／3.3／4.2／4.6／C2 與決策 D24。
+  - 測試：23 files、235 tests passed；`npm run smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
 2. Android 實機（23078PND5G／Android 16／Chrome 159.0.8154.81，透過 adb + CDP）已確認：線上載入、manifest 相對路徑、Service Worker 接管、`Page.getInstallabilityErrors` 為空（可安裝）、離線重新載入正常、手機上新增行程並進入步驟 2、刪除測試行程後殘留 0、page error 0（測試行程已清除）。
 3. 仍待手動確認：實際從 Chrome 選單「安裝應用程式／加到主畫面」、iPhone Safari 加入主畫面、已瀏覽 OSM 圖磚的離線查看（手機上未實際走過地圖步驟）、把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
-4. 可選改進：當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
+4. 已無規格內待作項目；如實測有問題再依回報修正（例如手機上手動 Transfer、短連結展開是否被 CORS 擋住、列印版面調整）。
 
 ## [待決]
 
@@ -92,14 +98,14 @@
 - 步驟 6 的狀態目前跟隨步驟 5（完成／進行中／未開始），等 T9 有實際欄位後再細化。
 - 住宿與當日往返中心點已可用 OSM 搜尋帶入座標（Nominatim；輸入住宿名稱等關鍵字即可，選取結果後帶入座標，空白的名稱／地址一併填入）。
 - 景點表單目前未提供「分類標籤」自動完成與拖曳排序（依規格以按鈕上移／下移、下拉選單分配）；「實際交通時間」回填欄位留到 T9。
-- 當日往返設定目前只能新增與移除，尚未提供編輯（需先移除再新增）。
-- Google Maps 短連結（maps.app.goo.gl）無法離線解析，會列在匯入未解析清單；需手動展開成長連結或直接貼座標。
+- 當日往返設定已可新增、編輯（日期固定）與移除。
+- Google Maps 短連結（maps.app.goo.gl／goo.gl/maps／g.co/kgs）會嘗試以 fetch follow redirect 線上展開；瀏覽器 CORS 或網路失敗時仍會列在未解析清單並提示改貼完整連結（離線時無法展開）。
 - Leaflet 地圖與 OSM 圖磚未在真實瀏覽器實測；SW 圖磚快取策略（T4 已加）仍待實機驗證。
 - 步驟 8 的列印樣式與 PDF 版面尚未在瀏覽器列印預覽確認；ICS 檔僅經字串單元測試，尚未實際匯入手機行事曆驗證時區與鬧鐘行為。
 - Trip.com 訂房連結以 `searchWord`（free text）帶入目的地，Trip.com 有時需 city id 才會正確解析；若實測轉址不理想，改在 `lodgingLinks.ts` 模板調整或加入城市代碼欄位。
 - Overpass 查詢結果快取放在 localStorage（規格 §5 只說本機快取；未放 IndexedDB）。
 - 匯入 ICS 的「含 GEO 建景點」規則、字串檢索等 UI 細節，留到 T8 再確認。
-- **規格缺口**：單日行程（無段）說可手動新增 Transfer，但 `Transfer.nodeType` 僅 outbound／inter-segment／inbound 且驗證要求 outbound 必須關聯第 1 段、inbound 必須關聯最後一段，因此單日行程目前無法建立合法的手動 Transfer；需規格決定新增 `manual` 節點型別或放寬無段時的關聯限制。
+- 單日行程手動 Transfer 已以 `nodeType = 'manual'` 補定義並實作（見規格 D24）。
 - Skyscanner 模板以名稱 slug 帶入（中文地名會 URL 編碼），實務上 Skyscanner 需要機場／城市代碼；之後可擴充每段城市代碼欄位或直接在 `searchLinks.ts` 模板調整。
 - 是否補 `README.md`（目前只有 HANDOFF 與規格書）。
 
@@ -153,7 +159,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：23 files、222 tests passed（2026-12-17，含 OSM 座標搜尋改進）。
+- [證據] `npx vitest run`：23 files、235 tests passed（2026-12-17，含當日往返編輯、短連結展開、manual Transfer）。
 - [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。

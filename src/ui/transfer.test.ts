@@ -3,7 +3,12 @@ import { makeTrip } from '../test/fixtures';
 import { validateExportFile } from '../model/validate';
 import { buildExportFile } from '../storage/export';
 import { buildSearchLinks, buildLinkParams } from './searchLinks';
-import { buildTransferUpdate, isCompleteTransfer, type TransferFormInput } from './transfer';
+import {
+  addManualTransfer,
+  buildTransferUpdate,
+  isCompleteTransfer,
+  type TransferFormInput,
+} from './transfer';
 
 describe('城市間交通表單更新', () => {
   function inputOf(overrides: Partial<TransferFormInput> = {}): TransferFormInput {
@@ -95,6 +100,71 @@ describe('城市間交通表單更新', () => {
       inputOf({ priceAmount: '', priceCurrency: '' }),
     );
     expect(updated.transfers[1]!.price).toBeNull();
+  });
+});
+
+describe('手動城市間交通（manual，單日行程）', () => {
+  function manualInputOf(overrides: Partial<TransferFormInput> = {}): TransferFormInput {
+    return {
+      mode: 'train',
+      originName: '台北',
+      originTimezone: 'Asia/Taipei',
+      destinationName: '台中',
+      destinationTimezone: 'Asia/Taipei',
+      departure: '2026-04-01T08:00',
+      arrival: '2026-04-01T10:00',
+      serviceNumber: '',
+      priceAmount: '',
+      priceCurrency: '',
+      bookingRef: '',
+      originStation: '',
+      destinationStation: '',
+      notes: '',
+      ...overrides,
+    };
+  }
+
+  it('建立 manual 草稿、不關聯任何段，並可用同一表單填寫成完整記錄', () => {
+    const base = makeTrip();
+    const single = {
+      ...base,
+      startDate: '2026-04-01',
+      endDate: '2026-04-01',
+      segments: [],
+      transfers: [],
+    };
+    const { trip: withManual, transfer } = addManualTransfer(single, new Date('2026-05-01T00:00:00Z'));
+    expect(transfer).toMatchObject({
+      nodeType: 'manual',
+      fromSegmentId: null,
+      toSegmentId: null,
+      mode: null,
+      originName: '台北',
+      originTimezone: 'Asia/Taipei',
+      destinationName: '目的地',
+      destinationTimezone: 'Asia/Taipei',
+      departure: null,
+      arrival: null,
+      price: null,
+    });
+    expect(isCompleteTransfer(transfer)).toBe(false);
+    expect(withManual.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(withManual.transfers).toHaveLength(1);
+    expect(validateExportFile(buildExportFile([withManual])).ok).toBe(true);
+
+    const filled = buildTransferUpdate(withManual, transfer.id, manualInputOf());
+    const filledTransfer = filled.transfers[0]!;
+    expect(filledTransfer).toMatchObject({
+      id: transfer.id,
+      nodeType: 'manual',
+      fromSegmentId: null,
+      toSegmentId: null,
+      mode: 'train',
+      destinationName: '台中',
+      price: null,
+    });
+    expect(isCompleteTransfer(filledTransfer)).toBe(true);
+    expect(validateExportFile(buildExportFile([filled])).ok).toBe(true);
   });
 });
 

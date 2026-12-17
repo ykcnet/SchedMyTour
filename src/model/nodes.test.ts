@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeTrip } from '../test/fixtures';
-import { createSegment } from './factories';
+import { createSegment, createTransfer } from './factories';
 import { cloneTripWithNewIds, syncAutoTransfers } from './nodes';
 
 describe('自動移動節點與複製', () => {
@@ -71,6 +71,35 @@ describe('自動移動節點與複製', () => {
   it('沒有段時不產生自動節點', () => {
     const trip = makeTrip();
     expect(syncAutoTransfers(trip, [])).toEqual([]);
+  });
+
+  it('同步時保留 manual 手動交通（有段與無段皆同）', () => {
+    const trip = makeTrip();
+    const manual = createTransfer({
+      nodeType: 'manual',
+      originName: '台北',
+      originTimezone: 'Asia/Taipei',
+      destinationName: '台中',
+      destinationTimezone: 'Asia/Taipei',
+      mode: 'train',
+      departure: '2026-04-01T08:00',
+      arrival: '2026-04-01T10:00',
+    });
+    trip.transfers.push(manual);
+
+    const withSegments = syncAutoTransfers(trip);
+    expect(withSegments.map((t) => t.nodeType)).toEqual([
+      'outbound',
+      'inter-segment',
+      'inbound',
+      'manual',
+    ]);
+    expect(withSegments[withSegments.length - 1]!.id).toBe(manual.id);
+    expect(withSegments[withSegments.length - 1]!.departure).toBe('2026-04-01T08:00');
+
+    const withoutSegments = syncAutoTransfers(trip, []);
+    expect(withoutSegments).toHaveLength(1);
+    expect(withoutSegments[0]!.id).toBe(manual.id);
   });
 
   it('cloneTripWithNewIds 重新產生所有 id 並同步參照', () => {

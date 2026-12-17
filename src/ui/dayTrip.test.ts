@@ -77,6 +77,81 @@ describe('當日往返日設定', () => {
     expect(() => buildDayTripUpsert(trip, 'missing', inputOf())).toThrow('找不到');
   });
 
+  it('編輯既有設定：保留 id、更新欄位與 updatedAt，其他設定不受影響', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const withTwo = buildDayTripUpsert(trip, seg.id, inputOf({ date: '2026-04-02' }));
+    const withBoth = buildDayTripUpsert(withTwo, seg.id, inputOf({ date: '2026-04-03', centerName: '日光站' }));
+    const editing = withBoth.segments[0]!.dayTrips.find((d) => d.date === '2026-04-02')!;
+    const before = structuredClone(withBoth);
+
+    const updated = buildDayTripUpsert(
+      withBoth,
+      seg.id,
+      inputOf({
+        date: '2026-04-02',
+        mode: 'bus',
+        centerName: '鎌倉站（改）',
+        centerLat: '35.32',
+        centerLng: '139.55',
+        radiusKm: '4',
+        roundTripMinutes: '',
+        notes: '',
+      }),
+      new Date('2026-05-01T00:00:00Z'),
+      editing.id,
+    );
+    const edited = updated.segments[0]!.dayTrips.find((d) => d.date === '2026-04-02')!;
+    expect(edited).toMatchObject({
+      id: editing.id,
+      mode: 'bus',
+      centerName: '鎌倉站（改）',
+      centerCoord: { lat: 35.32, lng: 139.55 },
+      radiusKm: 4,
+      roundTripMinutes: null,
+      notes: '',
+    });
+    expect(edited.id).toBe(editing.id);
+    expect(updated.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(withBoth).toEqual(before);
+    expect(updated.segments[0]!.dayTrips.find((d) => d.date === '2026-04-03')?.id).toBe(
+      withBoth.segments[0]!.dayTrips.find((d) => d.date === '2026-04-03')!.id,
+    );
+    expect(updated.segments[0]!.dayTrips).toHaveLength(2);
+    expect(validateExportFile(buildExportFile([updated])).ok).toBe(true);
+  });
+
+  it('編輯時可改日期；不可改到已有其他設定的日期；找不到 id 會出錯', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const withTwo = buildDayTripUpsert(trip, seg.id, inputOf({ date: '2026-04-02' }));
+    const withBoth = buildDayTripUpsert(withTwo, seg.id, inputOf({ date: '2026-04-03', centerName: '日光站' }));
+    const first = withBoth.segments[0]!.dayTrips.find((d) => d.date === '2026-04-02')!;
+
+    expect(() =>
+      buildDayTripUpsert(withBoth, seg.id, inputOf({ date: '2026-04-03' }), new Date(), first.id),
+    ).toThrow('已有當日往返設定');
+    expect(() =>
+      buildDayTripUpsert(trip, seg.id, inputOf(), new Date(), 'missing-id'),
+    ).toThrow('找不到當日往返設定');
+  });
+
+  it('編輯時把日期改到沒有設定的日期（先移除其他設定）', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const withOne = buildDayTripUpsert(trip, seg.id, inputOf({ date: '2026-04-02' }));
+    const dayTrip = withOne.segments[0]!.dayTrips[0]!;
+    const moved = buildDayTripUpsert(
+      withOne,
+      seg.id,
+      inputOf({ date: '2026-04-03', centerName: '日光站' }),
+      new Date(),
+      dayTrip.id,
+    );
+    expect(moved.segments[0]!.dayTrips).toHaveLength(1);
+    expect(moved.segments[0]!.dayTrips[0]).toMatchObject({ id: dayTrip.id, date: '2026-04-03', centerName: '日光站' });
+  });
+
   it('移除當日往返設定', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;

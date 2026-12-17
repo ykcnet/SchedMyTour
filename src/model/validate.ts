@@ -8,7 +8,7 @@ const CURRENCY_RE = /^[A-Z]{3}$/;
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const TRANSFER_MODES = ['plane', 'hsr', 'train', 'bus', 'other'] as const;
 const DAYTRIP_MODES = ['hsr', 'train', 'bus', 'drive', 'other'] as const;
-const NODE_TYPES = ['outbound', 'inter-segment', 'inbound'] as const;
+const NODE_TYPES = ['outbound', 'inter-segment', 'inbound', 'manual'] as const;
 
 export interface ValidationSuccess {
   ok: true;
@@ -347,12 +347,14 @@ function validateTransfer(
   validateUuid(value.id, `${path}.id`, add, seen);
   const nodeType = value.nodeType;
   if (!isOneOf(nodeType, NODE_TYPES)) {
-    add(`${path}.nodeType`, '必須是 outbound、inter-segment 或 inbound');
+    add(`${path}.nodeType`, '必須是 outbound、inter-segment、inbound 或 manual');
   } else {
     const from = value.fromSegmentId;
     const to = value.toSegmentId;
     if (from !== null && typeof from !== 'string') add(`${path}.fromSegmentId`, '必須是段 id 或 null');
     if (to !== null && typeof to !== 'string') add(`${path}.toSegmentId`, '必須是段 id 或 null');
+    if (nodeType === 'manual' && from !== null) add(`${path}.fromSegmentId`, '手動交通節點的 fromSegmentId 必須為 null');
+    if (nodeType === 'manual' && to !== null) add(`${path}.toSegmentId`, '手動交通節點的 toSegmentId 必須為 null');
     if (nodeType === 'outbound' && from !== null) add(`${path}.fromSegmentId`, '去程節點的 fromSegmentId 必須為 null');
     if (nodeType === 'outbound' && (typeof to !== 'string' || to === '')) {
       add(`${path}.toSegmentId`, '去程節點必須關聯第 1 段');
