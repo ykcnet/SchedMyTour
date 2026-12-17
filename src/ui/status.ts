@@ -75,21 +75,32 @@ export function computeStepStatuses(trip: Trip | null, hasTrips: boolean): Recor
     !results.some((r) => r.code === 'C2' && r.severity === 'error' && r.step === 2);
   statuses[2] = finish(2, true, skeletonOk);
 
+  const singleDay = trip.startDate === trip.endDate;
   const allTransfersComplete =
     trip.transfers.length > 0 && trip.transfers.every((t) => isCompleteTransfer(t));
-  statuses[3] = finish(3, trip.transfers.length > 0, allTransfersComplete);
+  if (singleDay) {
+    // 單日行程沒有自動節點；沒有手動交通時步驟 3 視為完成，有手動交通則看是否填齊
+    statuses[3] =
+      trip.transfers.length === 0 ? 'done' : finish(3, true, allTransfersComplete);
+    // 步驟 4–6 依賴段，單日行程一律略過（視為已完成，讓步驟 7／8 可完成）
+    statuses[4] = 'done';
+    statuses[5] = 'done';
+    statuses[6] = 'done';
+  } else {
+    statuses[3] = finish(3, trip.transfers.length > 0, allTransfersComplete);
 
-  const lodgingStarted = trip.segments.some((s) => s.lodging !== null);
-  const lodgingComplete = trip.segments.length > 0 && trip.segments.every((s) => s.lodging !== null);
-  statuses[4] = finish(4, lodgingStarted, lodgingComplete);
+    const lodgingStarted = trip.segments.some((s) => s.lodging !== null);
+    const lodgingComplete = trip.segments.length > 0 && trip.segments.every((s) => s.lodging !== null);
+    statuses[4] = finish(4, lodgingStarted, lodgingComplete);
 
-  const hasPlaces = trip.segments.some((s) => s.places.length > 0);
-  const allAssigned =
-    hasPlaces && trip.segments.every((s) => s.places.every((p) => p.assignedDate !== null));
-  statuses[5] = finish(5, hasPlaces, allAssigned);
+    const hasPlaces = trip.segments.some((s) => s.places.length > 0);
+    const allAssigned =
+      hasPlaces && trip.segments.every((s) => s.places.every((p) => p.assignedDate !== null));
+    statuses[5] = finish(5, hasPlaces, allAssigned);
 
-  statuses[6] =
-    statuses[5] === 'not-started' ? 'not-started' : statuses[5] === 'in-progress' ? 'in-progress' : 'done';
+    statuses[6] =
+      statuses[5] === 'not-started' ? 'not-started' : statuses[5] === 'in-progress' ? 'in-progress' : 'done';
+  }
 
   const mainSteps = [2, 3, 4, 5].every((n) => statuses[n] === 'done' || statuses[n] === 'warning');
   if (!mainSteps) {

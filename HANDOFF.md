@@ -83,6 +83,14 @@
   - **單日行程手動 Transfer**：`NodeType` 新增 `'manual'`（`fromSegmentId`／`toSegmentId` 皆為 `null`）；驗證器新增 manual 規則；C2 對 manual 略過日期銜接但保留草稿、時序與重疊檢查；`syncAutoTransfers` 同步時保留 manual（含無段情況）；`transfer.ts` 新增 `addManualTransfer`；步驟 3 單日行程顯示「新增手動交通」按鈕並可編輯／刪除；規格書更新 3.2／3.3／4.2／4.6／C2 與決策 D24。
   - 測試：23 files、235 tests passed；`npm run smoke` 通過。
 
+- [已做] **critic 第二意見（後續改進）已處理**：
+  - 短連結解析加入 request token（`importParseSeq`），舊的非同步結果不會覆蓋新解析；新解析開始時先清掉舊 `importPreview`，避免誤按確認匯入。
+  - `status.ts` 單日行程：步驟 4–6 視為略過（已完成），無手動交通時步驟 3 也視為完成，步驟 7／8 可完成；有手動交通草稿時步驟 3／7／8 為進行中。
+  - `validate.ts`：非單日行程含 `manual` Transfer 會被匯入驗證拒絕（規格 3.3 與 D24 已補）。
+  - ICS／Markdown 補上 `manual` 節點標籤「手動交通」。
+  - `importPlaces.ts` 支援 URL 編碼座標（`%2C`）於 `q=`／`@` 連結；補測試。
+  - 測試：23 files、238 tests passed；smoke 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
@@ -159,7 +167,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：23 files、235 tests passed（2026-12-17，含當日往返編輯、短連結展開、manual Transfer）。
+- [證據] `npx vitest run`：23 files、238 tests passed（2026-12-17，含 critic 修正）。
 - [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。

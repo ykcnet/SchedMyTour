@@ -250,6 +250,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
   let activeMaps: L.Map[] = [];
   let pendingFocusSelector: string | null = null;
+  /** 貼上解析序號：非同步展開短連結期間若使用者又解析／切換，只採用最後一次結果 */
+  let importParseSeq = 0;
 
   function applyPendingFocus(): void {
     if (!pendingFocusSelector) return;
@@ -1645,6 +1647,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   }
 
   function setImportPreview(segmentId: string, parsed: ParsedImport): void {
+    importParseSeq++;
     state.importPreview = { segmentId, ...parsed };
     render();
   }
@@ -1654,10 +1657,14 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
+    const seq = ++importParseSeq;
+    state.importPreview = null;
     try {
       const text = await file.text();
+      if (seq !== importParseSeq || state.importSegmentId !== segmentId) return;
       setImportPreview(segmentId, parseImportFile(file.name, text));
     } catch (error) {
+      if (seq !== importParseSeq || state.importSegmentId !== segmentId) return;
       setImportPreview(segmentId, { places: [], unparsed: [], error: errorMessage(error) });
     }
   }
@@ -1667,11 +1674,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       setImportPreview(segmentId, { places: [], unparsed: [], error: '請先貼上文字或連結' });
       return;
     }
+    const seq = ++importParseSeq;
+    state.importPreview = null;
     void (async () => {
       const parsed = await parsePastedTextResolvingShortLinks(text, {
         resolveShortLink: (url) => resolveMapsShortLink(url),
       });
-      if (state.importSegmentId !== segmentId) return;
+      if (seq !== importParseSeq || state.importSegmentId !== segmentId) return;
       setImportPreview(segmentId, parsed);
     })();
   }
@@ -1843,6 +1852,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               type: 'button',
               class: 'btn btn-ghost btn-sm',
               onclick: () => {
+                importParseSeq++;
                 state.importPreview = null;
                 state.importSegmentId = null;
                 render();

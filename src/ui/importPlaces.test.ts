@@ -51,6 +51,22 @@ describe('貼上文字或連結解析', () => {
       { name: 'Tokyo Tower', coord: { lat: 35.6586, lng: 139.7454 } },
     ]);
   });
+
+  it('支援 URL 編碼的 %2C 座標（q=、@）', () => {
+    const query = parsePastedText(
+      'https://www.google.com/maps/search/?api=1&query=35.7101%2C139.8107',
+    );
+    expect(query.places).toEqual([
+      { name: '地圖地點', coord: { lat: 35.7101, lng: 139.8107 } },
+    ]);
+
+    const place = parsePastedText(
+      'https://www.google.com/maps/place/%E6%B7%BA%E8%8D%89%E5%AF%BA/@35.7148%2C139.7967,17z',
+    );
+    expect(place.places).toEqual([
+      { name: '淺草寺', coord: { lat: 35.7148, lng: 139.7967 } },
+    ]);
+  });
 });
 
 describe('Google Maps 短連結展開', () => {

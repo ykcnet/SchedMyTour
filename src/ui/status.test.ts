@@ -62,7 +62,7 @@ describe('步驟狀態（2.3）', () => {
     expect(statuses[7]).toBe('warning');
   });
 
-  it('只有單日行程而無段時，步驟 3、4、5 未開始', () => {
+  it('只有單日行程而無段時：步驟 3–6 視為完成，步驟 7、8 可完成', () => {
     const trip = makeTrip();
     trip.startDate = '2026-04-01';
     trip.endDate = '2026-04-01';
@@ -70,9 +70,46 @@ describe('步驟狀態（2.3）', () => {
     trip.transfers = [];
     const statuses = computeStepStatuses(trip, true);
     expect(statuses[2]).toBe('done');
-    expect(statuses[3]).toBe('not-started');
-    expect(statuses[4]).toBe('not-started');
-    expect(statuses[5]).toBe('not-started');
+    expect(statuses[3]).toBe('done');
+    expect(statuses[4]).toBe('done');
+    expect(statuses[5]).toBe('done');
+    expect(statuses[6]).toBe('done');
+    expect(statuses[7]).toBe('done');
+    expect(statuses[8]).toBe('done');
+  });
+
+  it('單日行程的手動交通：草稿 → 步驟 3、7、8 進行中；填齊 → 全部完成', () => {
+    const trip = makeTrip();
+    trip.startDate = '2026-04-01';
+    trip.endDate = '2026-04-01';
+    trip.segments = [];
+    trip.transfers = [
+      {
+        id: crypto.randomUUID(),
+        nodeType: 'manual',
+        fromSegmentId: null,
+        toSegmentId: null,
+        mode: null,
+        originName: '台北',
+        originTimezone: 'Asia/Taipei',
+        destinationName: '目的地',
+        destinationTimezone: 'Asia/Taipei',
+        departure: null,
+        arrival: null,
+      },
+    ];
+    let statuses = computeStepStatuses(trip, true);
+    expect(statuses[3]).toBe('in-progress');
+    expect(statuses[7]).toBe('in-progress');
+    expect(statuses[8]).toBe('in-progress');
+
+    trip.transfers[0]!.mode = 'train';
+    trip.transfers[0]!.departure = '2026-04-01T08:00';
+    trip.transfers[0]!.arrival = '2026-04-01T10:00';
+    statuses = computeStepStatuses(trip, true);
+    expect(statuses[3]).toBe('done');
+    expect(statuses[7]).toBe('done');
+    expect(statuses[8]).toBe('done');
   });
 
   it('新建立、尚未切段的行程：步驟 2 進行中', () => {

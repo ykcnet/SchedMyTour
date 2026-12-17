@@ -39,8 +39,8 @@ function decodeUriPart(value: string): string {
 function parseMapUrl(line: string): ParsedPlace | null {
   if (!/^https?:\/\//i.test(line)) return null;
   const bang = /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(line);
-  const at = /@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/.exec(line);
-  const query = /[?&](?:q|query|ll|center)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/.exec(line);
+  const at = /@(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i.exec(line);
+  const query = /[?&](?:q|query|ll|center)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i.exec(line);
   let coord: Coord | null = null;
   if (bang) coord = toCoord(bang[1], bang[2]);
   if (!coord && at) coord = toCoord(at[1], at[2]);

@@ -8,6 +8,7 @@ const NODE_LABELS: Record<string, string> = {
   outbound: '去程',
   'inter-segment': '段間移動',
   inbound: '回程',
+  manual: '手動交通',
 };
 
 const MODE_LABELS: Record<string, string> = {

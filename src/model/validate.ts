@@ -523,6 +523,14 @@ function validateTrip(
     value.transfers.forEach((transfer, index) =>
       validateTransfer(transfer, `${path}.transfers[${index}]`, add, seenEntityIds, segmentIds),
     );
+    if (
+      isValidLocalDate(value.startDate) &&
+      isValidLocalDate(value.endDate) &&
+      value.startDate !== value.endDate &&
+      value.transfers.some((t) => isRecord(t) && t.nodeType === 'manual')
+    ) {
+      add(`${path}.transfers`, '非單日行程不得使用 manual 手動交通（僅限單日行程）');
+    }
   }
 }
 

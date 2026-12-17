@@ -174,8 +174,14 @@ describe('JSON 匯入驗證', () => {
     expect(errorsOf(exportOf(hole)).join('\n')).toContain('order 必須由 1 起連續且不重複');
   });
 
-  it('接受 manual 節點（不關聯段）；manual 帶段關聯會被拒絕', () => {
-    const trip = makeTrip();
+  it('單日行程接受 manual 節點（不關聯段）；manual 帶段關聯會被拒絕', () => {
+    const trip = createTrip({
+      name: '一日遊',
+      originName: '台北',
+      originTimezone: 'Asia/Taipei',
+      startDate: '2026-04-01',
+      endDate: '2026-04-01',
+    });
     trip.transfers.push({
       id: crypto.randomUUID(),
       nodeType: 'manual',
@@ -192,12 +198,30 @@ describe('JSON 匯入驗證', () => {
     expect(errorsOf(exportOf(trip))).toEqual([]);
 
     const badFrom = structuredClone(trip);
-    badFrom.transfers[badFrom.transfers.length - 1]!.fromSegmentId = badFrom.segments[0]!.id;
+    badFrom.transfers[0]!.fromSegmentId = crypto.randomUUID();
     expect(errorsOf(exportOf(badFrom)).join('\n')).toContain('手動交通節點的 fromSegmentId 必須為 null');
 
     const badTo = structuredClone(trip);
-    badTo.transfers[badTo.transfers.length - 1]!.toSegmentId = badTo.segments[0]!.id;
+    badTo.transfers[0]!.toSegmentId = crypto.randomUUID();
     expect(errorsOf(exportOf(badTo)).join('\n')).toContain('手動交通節點的 toSegmentId 必須為 null');
+  });
+
+  it('非單日行程含 manual 節點會被拒絕', () => {
+    const trip = makeTrip();
+    trip.transfers.push({
+      id: crypto.randomUUID(),
+      nodeType: 'manual',
+      fromSegmentId: null,
+      toSegmentId: null,
+      mode: null,
+      originName: '台北',
+      originTimezone: 'Asia/Taipei',
+      destinationName: '目的地',
+      destinationTimezone: 'Asia/Taipei',
+      departure: null,
+      arrival: null,
+    });
+    expect(errorsOf(exportOf(trip)).join('\n')).toContain('非單日行程不得使用 manual 手動交通');
   });
 
   it('拒絕錯誤的 Transfer 節點模式與時區格式', () => {
