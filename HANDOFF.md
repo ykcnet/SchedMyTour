@@ -1,6 +1,6 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T7 完成（步驟 1–4 可用）
+> 更新：2026-12-17｜T1–T8 完成（步驟 1–5 可用）
 
 ## 目前狀態
 
@@ -32,11 +32,22 @@
   - `app.ts` 步驟 4：每段住宿卡片（訂房連結、預算提示、手動／自動車站顯示、查詢／重新查詢按鈕）＋完整住宿表單；儲存後清除該段車站查詢快取結果。
   - 測試：13 files、145 tests passed（Overpass 以 mock fetch 測 found／none／限流／逾時／快取／快取壞資料，未打真實 Overpass）。
 
+- [已做] **T8 景點（步驟 5）**：
+  - 依賴新增 `leaflet`（1.9.4）與 `@types/leaflet`。
+  - `src/services/nominatim.ts`：`createNominatimClient`（請求排隊、間隔 ≥ 1.1 秒、明確搜尋才送出、localStorage 快取、429／504／逾時／網路錯誤分類、不快取失敗）。
+  - `src/ui/places.ts`：景點新增／編輯／刪除；結構化開放時間文字解析與格式化（`mon-fri 09:00-21:00`、`sun closed`）；`movePlaceToDay`／`reorderPlace`；`dayAnchor`／`distanceToAnchor`／`suggestDayForPlace`；`applyAssignmentSuggestion`（必去優先，依最近中心點分日，新景點以最近鄰居排序接在既有順序後）。
+  - `src/ui/dayTrip.ts`：當日往返日新增（日期須在段排程日內、每日最多一筆、中心座標、半徑預設 3 km、來回交通時間可空）與移除。
+  - `src/ui/importPlaces.ts`：貼上文字／Google Maps 連結／座標／多行「名稱+座標」解析；KML、CSV（name／lat／lng 別名、引號、BOM）、ICS（含 GEO 建景點並把時間地點寫入備註，無 GEO 列預覽）解析；`addImportedPlaces` 一律進候選池未分配。
+  - `src/ui/app.ts` 步驟 5：每段卡片含新增景點表單、匯入面板（預覽可匯入／未解析清單、確認才寫入）、Nominatim 搜尋（結果一鍵加入候選池）、Leaflet 地圖（circleMarker：住宿藍、當日往返中心橘、已分配綠、候選灰；彈窗用 textContent 防 XSS）、每日排程（上移／下移／移回候選池）、當日往返表單與移除、候選池（顯示距住宿距離與最近中心建議日、下拉分配日期、編輯／刪除）、套用分群建議。
+  - 測試：17 files、181 tests passed（Nominatim／分群／匯入解析皆為單元測試）。
+
 ## 下一步（依序）
 
-1. **T8 景點（步驟 5）**：Nominatim 搜尋、Leaflet 地圖、候選池、分群建議、4.6 匯入（貼上文字/CSV/KML/ICS）。
-2. **T9 市區交通（步驟 6）**、**T10 檢查頁完整 UI**、**T11 總覽與輸出**、**T12 手機安裝與離線實測**。
-3. 建議先 `npm run dev` 手動走一遍步驟 1–4（本環境無瀏覽器自動化工具，UI 僅經型別檢查、build 與純函式單元測試；Overpass／訂房聯結未在真實網路實測）。
+1. **T9 市區交通（步驟 6）**：景點間直線距離、粗估時間、Google Maps 路線連結、實填交通時間回填（`Place.actualTravelToNextMinutes`／`actualTravelFromAnchorMinutes`／`actualTravelToAnchorMinutes`）。
+2. **T10 檢查頁完整 UI**：篩選、嚴重度分組、點擊跳轉編輯欄位（目前步驟 7 已有唯讀預覽與跳步驟）。
+3. **T11 總覽與輸出**：離線每日檢視、ICS、Markdown、列印 PDF。
+4. **T12 手機安裝與離線實測**。
+5. 建議先 `npm run dev` 手動走一遍步驟 1–5（本環境無瀏覽器自動化工具，UI 與 Leaflet 地圖僅經型別檢查、build 與純函式測試；Nominatim／Overpass 未在真實網路實測）。
 
 ## [待決]
 
@@ -44,7 +55,11 @@
 - 手機實機（Android Chrome、iPhone Safari）PWA 安裝與離線尚未驗證（目前環境無實機／未部署）。
 - T5 的 UI 尚未經真實瀏覽器手動操作驗證（僅型別檢查、build、純函式與狀態運算單元測試）；建議下次開發前先 `npm run dev` 手動走一遍步驟 1–2。
 - 步驟 6 的狀態目前跟隨步驟 5（完成／進行中／未開始），等 T9 有實際欄位後再細化。
-- 住宿座標目前僅能手動輸入；OSM 地點搜尋帶入座標留到 T8 的 Nominatim 服務一併接上。
+- 住宿座標目前仍只能手動輸入；T8 已建立 Nominatim client，可再把它接到住宿與當日往返中心點欄位。
+- 景點表單目前未提供「分類標籤」自動完成與拖曳排序（依規格以按鈕上移／下移、下拉選單分配）；「實際交通時間」回填欄位留到 T9。
+- 當日往返設定目前只能新增與移除，尚未提供編輯（需先移除再新增）。
+- Google Maps 短連結（maps.app.goo.gl）無法離線解析，會列在匯入未解析清單；需手動展開成長連結或直接貼座標。
+- Leaflet 地圖與 OSM 圖磚未在真實瀏覽器實測；SW 圖磚快取策略（T4 已加）仍待實機驗證。
 - Trip.com 訂房連結以 `searchWord`（free text）帶入目的地，Trip.com 有時需 city id 才會正確解析；若實測轉址不理想，改在 `lodgingLinks.ts` 模板調整或加入城市代碼欄位。
 - Overpass 查詢結果快取放在 localStorage（規格 §5 只說本機快取；未放 IndexedDB）。
 - 匯入 ICS 的「含 GEO 建景點」規則、字串檢索等 UI 細節，留到 T8 再確認。
@@ -102,7 +117,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：13 files、145 tests passed（2026-12-17，含 T7）。
+- [證據] `npx vitest run`：17 files、181 tests passed（2026-12-17，含 T8）。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [限制] 尚無瀏覽器 DOM 實測與手機實機驗證。

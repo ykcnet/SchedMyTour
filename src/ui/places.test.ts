@@ -1,0 +1,356 @@
+import { describe, expect, it } from 'vitest';
+import { createDayTrip, createPlace } from '../model/factories';
+import { validateExportFile } from '../model/validate';
+import { buildExportFile } from '../storage/export';
+import { makeTrip } from '../test/fixtures';
+import {
+  applyAssignmentSuggestion,
+  buildPlaceUpsert,
+  distanceToAnchor,
+  formatOpeningHoursText,
+  movePlaceToDay,
+  parseOpeningHoursText,
+  removePlace,
+  reorderPlace,
+  suggestDayForPlace,
+  type PlaceFormInput,
+} from './places';
+
+function inputOf(overrides: Partial<PlaceFormInput> = {}): PlaceFormInput {
+  return {
+    name: '淺草寺',
+    lat: '35.7148',
+    lng: '139.7967',
+    stayMinutes: '90',
+    mustVisit: true,
+    tags: '寺廟, 景點',
+    ticketAmount: '0',
+    ticketCurrency: 'jpy',
+    openingHoursText: 'mon 06:00-17:00\nsat 06:30-17:00',
+    lastEntry: '16:30',
+    notes: '雷門',
+    ...overrides,
+  };
+}
+
+function ok(trip: ReturnType<typeof makeTrip>): void {
+  const result = validateExportFile(buildExportFile([trip]));
+  expect(result.ok, result.ok ? '' : result.errors.join('\n')).toBe(true);
+}
+
+describe('結構化開放時間文字格式', () => {
+  it('解析單日、範圍、清單、多時段與公休', () => {
+    const { openingHours, errors } = parseOpeningHoursText(
+      'mon-fri 09:00-21:00\nsat 09:00-12:00,13:00-17:00\nsun closed\nwed 公休',
+    );
+    expect(errors).toEqual([]);
+    expect(openingHours).not.toBeNull();
+    expect(openingHours!.mon).toEqual({ intervals: [{ open: '09:00', close: '21:00' }] });
+    expect(openingHours!.fri).toEqual({ intervals: [{ open: '09:00', close: '21:00' }] });
+    expect(openingHours!.sat).toEqual({
+      intervals: [
+        { open: '09:00', close: '12:00' },
+        { open: '13:00', close: '17:00' },
+      ],
+    });
+    expect(openingHours!.sun).toEqual({ closed: true });
+    // 後面的 wed 公休覆寫前面 mon-fri 的時段
+    expect(openingHours!.wed).toEqual({ closed: true });
+    expect(openingHours!.tue).toEqual({ intervals: [{ open: '09:00', close: '21:00' }] });
+  });
+
+  it('支援逗號分隔的星期清單', () => {
+    const { openingHours, errors } = parseOpeningHoursText('mon,wed,fri 10:00-18:00');
+    expect(errors).toEqual([]);
+    expect(Object.keys(openingHours!).sort()).toEqual(['fri', 'mon', 'wed']);
+  });
+
+  it('空白文字回傳 null；格式化可還原', () => {
+    expect(parseOpeningHoursText('  \n ')).toEqual({ openingHours: null, errors: [] });
+    const text = 'mon-fri 09:00-21:00\nsat 09:00-12:00,13:00-17:00\nsun closed';
+    const parsed = parseOpeningHoursText(text);
+    expect(formatOpeningHoursText(parsed.openingHours)).toBe(
+      'mon 09:00-21:00\ntue 09:00-21:00\nwed 09:00-21:00\nthu 09:00-21:00\nfri 09:00-21:00\nsat 09:00-12:00,13:00-17:00\nsun closed',
+    );
+    expect(formatOpeningHoursText(null)).toBe('');
+  });
+
+  it('回報無效的星期、時段、順序與格式', () => {
+    const badWeekday = parseOpeningHoursText('funday 09:00-18:00');
+    expect(badWeekday.errors.join('\n')).toContain('星期格式無效');
+    expect(badWeekday.openingHours).toBeNull();
+
+    const badTime = parseOpeningHoursText('mon 9-17');
+    expect(badTime.errors.join('\n')).toContain('時段格式錯誤');
+
+    const reversed = parseOpeningHoursText('mon 18:00-09:00');
+    expect(reversed.errors.join('\n')).toContain('open 必須早於 close');
+
+    const noRest = parseOpeningHoursText('mon');
+    expect(noRest.errors.join('\n')).toContain('格式錯誤');
+
+    const mixed = parseOpeningHoursText('mon 09:00-17:00\nbad line');
+    expect(mixed.openingHours).not.toBeNull();
+    expect(mixed.errors).toHaveLength(1);
+  });
+});
+
+describe('景點表單新增與編輯', () => {
+  it('新增景點到候選池（未分配）並通過 schema 驗證', () => {
+    const trip = makeTrip();
+    const before = structuredClone(trip);
+    const seg = trip.segments[0]!;
+    const updated = buildPlaceUpsert(trip, seg.id, null, inputOf(), new Date('2026-05-01T00:00:00Z'));
+
+    const created = updated.segments[0]!.places[updated.segments[0]!.places.length - 1]!;
+    expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(created).toMatchObject({
+      segmentId: seg.id,
+      name: '淺草寺',
+      coord: { lat: 35.7148, lng: 139.7967 },
+      assignedDate: null,
+      order: null,
+      stayMinutes: 90,
+      mustVisit: true,
+      tags: ['寺廟', '景點'],
+      ticketPrice: { amount: 0, currency: 'JPY' },
+      lastEntry: '16:30',
+      notes: '雷門',
+    });
+    expect(created.openingHours).toEqual({
+      mon: { intervals: [{ open: '06:00', close: '17:00' }] },
+      sat: { intervals: [{ open: '06:30', close: '17:00' }] },
+    });
+    expect(updated.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(trip).toEqual(before);
+    ok(updated);
+  });
+
+  it('編輯景點時保留分配日期、順序與實填交通時間', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const place = seg.places[0]!;
+    place.actualTravelToNextMinutes = 5;
+    place.actualTravelFromAnchorMinutes = 3;
+    place.actualTravelToAnchorMinutes = 4;
+    const updated = buildPlaceUpsert(
+      trip,
+      seg.id,
+      place.id,
+      inputOf({ name: '東京站（改）', stayMinutes: '', ticketAmount: '', mustVisit: false }),
+    );
+    const edited = updated.segments[0]!.places.find((p) => p.id === place.id)!;
+    expect(edited).toMatchObject({
+      name: '東京站（改）',
+      assignedDate: '2026-04-01',
+      order: 1,
+      stayMinutes: null,
+      mustVisit: false,
+      ticketPrice: null,
+      actualTravelToNextMinutes: 5,
+      actualTravelFromAnchorMinutes: 3,
+      actualTravelToAnchorMinutes: 4,
+    });
+    expect(updated.segments[0]!.places).toHaveLength(2);
+    ok(updated);
+  });
+
+  it('拒絕無效輸入', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ name: ' ' }))).toThrow('名稱');
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ lat: '91' }))).toThrow('緯度');
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ lng: 'abc' }))).toThrow('座標');
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ stayMinutes: '-5' }))).toThrow('停留時間');
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ ticketAmount: '-1' }))).toThrow('門票');
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ openingHoursText: 'mon 9-5' }))).toThrow('開放時間');
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ lastEntry: '25:00' }))).toThrow('最後入場時間');
+    expect(() => buildPlaceUpsert(trip, 'missing', null, inputOf())).toThrow('找不到');
+    expect(() => buildPlaceUpsert(trip, seg.id, 'missing', inputOf())).toThrow('找不到景點');
+  });
+});
+
+describe('每日分配、順序與刪除', () => {
+  function addPoolPlace(trip: ReturnType<typeof makeTrip>, name: string, coord = { lat: 35.68, lng: 139.76 }) {
+    const seg = trip.segments[0]!;
+    const place = createPlace({ segmentId: seg.id, name, coord });
+    seg.places.push(place);
+    return place;
+  }
+
+  it('移到某天排在最後；移出後來源日重新連號', () => {
+    const trip = makeTrip();
+    const a = addPoolPlace(trip, 'A');
+    const b = addPoolPlace(trip, 'B');
+    let updated = movePlaceToDay(trip, a.id, '2026-04-02');
+    updated = movePlaceToDay(updated, b.id, '2026-04-02');
+    let day = updated.segments[0]!.places.filter((p) => p.assignedDate === '2026-04-02').sort((x, y) => x.order! - y.order!);
+    expect(day.map((p) => [p.name, p.order])).toEqual([
+      ['A', 1],
+      ['B', 2],
+    ]);
+
+    updated = movePlaceToDay(updated, a.id, '2026-04-03');
+    day = updated.segments[0]!.places.filter((p) => p.assignedDate === '2026-04-02');
+    expect(day.map((p) => [p.name, p.order])).toEqual([['B', 1]]);
+    const moved = updated.segments[0]!.places.find((p) => p.id === a.id)!;
+    expect(moved).toMatchObject({ assignedDate: '2026-04-03', order: 1 });
+    ok(updated);
+
+    updated = movePlaceToDay(updated, a.id, null);
+    expect(updated.segments[0]!.places.find((p) => p.id === a.id)).toMatchObject({
+      assignedDate: null,
+      order: null,
+    });
+    ok(updated);
+  });
+
+  it('分配到段排程日以外的日期會出錯', () => {
+    const trip = makeTrip();
+    const a = addPoolPlace(trip, 'A');
+    expect(() => movePlaceToDay(trip, a.id, '2026-04-04')).toThrow('日期不在該段排程日內');
+    expect(() => movePlaceToDay(trip, 'missing', '2026-04-02')).toThrow('找不到景點');
+  });
+
+  it('同一天內上移／下移，邊界不動', () => {
+    const trip = makeTrip();
+    const a = addPoolPlace(trip, 'A');
+    const b = addPoolPlace(trip, 'B');
+    let updated = movePlaceToDay(trip, a.id, '2026-04-02');
+    updated = movePlaceToDay(updated, b.id, '2026-04-02');
+    const orderOf = (t: ReturnType<typeof makeTrip>) =>
+      t.segments[0]!.places
+        .filter((p) => p.assignedDate === '2026-04-02')
+        .sort((x, y) => x.order! - y.order!)
+        .map((p) => p.name);
+
+    updated = reorderPlace(updated, a.id, 1); // A: 1→2
+    expect(orderOf(updated)).toEqual(['B', 'A']);
+    updated = reorderPlace(updated, b.id, 1); // B: 1→2（與 A 互換）
+    expect(orderOf(updated)).toEqual(['A', 'B']);
+    updated = reorderPlace(updated, a.id, -1); // A 已在最前，邊界不動
+    expect(orderOf(updated)).toEqual(['A', 'B']);
+    ok(updated);
+
+    // 未分配景點 reorder 不變
+    const pool = addPoolPlace(updated, 'C');
+    expect(reorderPlace(updated, pool.id, 1)).toEqual(updated);
+  });
+
+  it('刪除景點並重排同一天順序', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const [p1, p2] = seg.places;
+    const updated = removePlace(trip, p1!.id, new Date('2026-05-01T00:00:00Z'));
+    expect(updated.segments[0]!.places.map((p) => p.id)).toEqual([p2!.id]);
+    expect(updated.segments[0]!.places[0]!.order).toBe(1);
+    expect(updated.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(trip.segments[0]!.places).toHaveLength(2);
+    ok(updated);
+    expect(() => removePlace(trip, 'missing')).toThrow('找不到景點');
+  });
+});
+
+describe('中心點、分群與建議分配', () => {
+  it('distanceToAnchor 與 suggestDayForPlace 使用當日往返中心點優先', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.dayTrips.push(
+      createDayTrip({
+        segmentId: seg.id,
+        date: '2026-04-02',
+        mode: 'train',
+        centerName: '鎌倉站',
+        centerCoord: { lat: 35.3192, lng: 139.5504 },
+      }),
+    );
+    const kamakura = { lat: 35.3195, lng: 139.551 };
+    const tokyo = seg.lodging!.coord;
+
+    const suggestion = suggestDayForPlace(seg, kamakura)!;
+    expect(suggestion.date).toBe('2026-04-02');
+    expect(suggestion.label).toContain('當日往返中心');
+    expect(suggestion.distanceKm).toBeLessThan(0.2);
+
+    const tokyoSuggestion = suggestDayForPlace(seg, tokyo)!;
+    expect(tokyoSuggestion.date).toBe('2026-04-01');
+    expect(tokyoSuggestion.label).toContain('住宿');
+
+    expect(distanceToAnchor(seg, '2026-04-02', tokyo)!).toBeGreaterThan(30);
+    expect(distanceToAnchor(seg, '2026-04-01', tokyo)!).toBeCloseTo(0, 5);
+  });
+
+  it('建議分配：必去優先、按最近中心點分日、新景點以最近鄰排序接在既有順序後', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.dayTrips.push(
+      createDayTrip({
+        segmentId: seg.id,
+        date: '2026-04-02',
+        mode: 'train',
+        centerName: '鎌倉站',
+        centerCoord: { lat: 35.3192, lng: 139.5504 },
+      }),
+    );
+    const kamakuraA = createPlace({
+      segmentId: seg.id,
+      name: '鎌倉大佛',
+      coord: { lat: 35.3167, lng: 139.536 },
+      mustVisit: true,
+    });
+    const kamakuraB = createPlace({
+      segmentId: seg.id,
+      name: '鶴岡八幡宮',
+      coord: { lat: 35.326, lng: 139.556 },
+    });
+    const nearTokyo = createPlace({
+      segmentId: seg.id,
+      name: '東京一番街',
+      coord: { lat: 35.6815, lng: 139.7675 },
+    });
+    const noLodgingTrip = createPlace({
+      segmentId: seg.id,
+      name: '無效座標',
+      coord: { lat: 999, lng: 0 },
+    });
+    seg.places.push(kamakuraB, kamakuraA, nearTokyo, noLodgingTrip);
+
+    const before = structuredClone(trip);
+    const { trip: updated, assigned } = applyAssignmentSuggestion(trip, seg.id, new Date('2026-05-01T00:00:00Z'));
+    expect(assigned).toBe(3);
+    expect(trip).toEqual(before);
+    expect(updated.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+
+    const newSeg = updated.segments[0]!;
+    // 既有 4/1 順序保留，新景點接在後面
+    const day1 = newSeg.places.filter((p) => p.assignedDate === '2026-04-01').sort((a, b) => a.order! - b.order!);
+    expect(day1.map((p) => p.name)).toEqual(['東京站', '銀座', '東京一番街']);
+    expect(day1.map((p) => p.order)).toEqual([1, 2, 3]);
+
+    const day2 = newSeg.places.filter((p) => p.assignedDate === '2026-04-02').sort((a, b) => a.order! - b.order!);
+    expect(day2).toHaveLength(2);
+    expect(day2.map((p) => p.name).sort()).toEqual(['鎌倉大佛', '鶴岡八幡宮'].sort());
+    // 從中心點出發，先到較近的鶴岡八幡宮再到大佛（或反之依實際距離）
+    expect(day2.map((p) => p.order)).toEqual([1, 2]);
+
+    const invalid = newSeg.places.find((p) => p.name === '無效座標')!;
+    expect(invalid.assignedDate).toBeNull();
+    // 被移動的景點緊跟在既有景點之後，順序連號；允許既有景點超半徑（由 C3 另行提示）
+    const valid = structuredClone(updated);
+    valid.segments[0]!.places = valid.segments[0]!.places.filter((p) => p.name !== '無效座標');
+    const result = validateExportFile(buildExportFile([valid]));
+    expect(result.ok, result.ok ? '' : result.errors.join('\n')).toBe(true);
+  });
+
+  it('沒有可用中心點時不分配任何景點', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.lodging = null;
+    const place = createPlace({ segmentId: seg.id, name: 'A', coord: { lat: 35.68, lng: 139.76 } });
+    seg.places.push(place);
+    const { trip: updated, assigned } = applyAssignmentSuggestion(trip, seg.id);
+    expect(assigned).toBe(0);
+    expect(updated.segments[0]!.places.find((p) => p.id === place.id)!.assignedDate).toBeNull();
+    expect(() => applyAssignmentSuggestion(trip, 'missing')).toThrow('找不到');
+  });
+});

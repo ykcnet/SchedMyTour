@@ -1,5 +1,7 @@
-import { runChecks } from '../check/engine';
-import { addDays, isValidLocalDate } from '../model/dates';
+import * as L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { runChecks, isValidCoord } from '../check/engine';
+import { addDays, isValidLocalDate, scheduleDates } from '../model/dates';
 import {
   browserTimeZone,
   createTrip,
@@ -9,7 +11,23 @@ import {
   newId,
 } from '../model/factories';
 import { cloneTripWithNewIds } from '../model/nodes';
-import type { CheckResult, Coord, Money, Segment, Transfer, TransferMode, Trip } from '../model/types';
+import type {
+  CheckResult,
+  Coord,
+  DayTripMode,
+  Money,
+  Place,
+  Segment,
+  Transfer,
+  TransferMode,
+  Trip,
+} from '../model/types';
+import {
+  createNominatimClient,
+  LocalStorageNominatimCache,
+  type NominatimCache,
+  type NominatimResult,
+} from '../services/nominatim';
 import {
   LocalStorageStationCache,
   lookupNearestStation,
@@ -26,10 +44,30 @@ import {
   type ImportConflict,
   type ImportResolution,
 } from '../storage/export';
+import { buildDayTripUpsert, DAYTRIP_MODE_LABELS, removeDayTrip, type DayTripFormInput } from './dayTrip';
 import { el, type ElProps } from './dom';
 import { downloadText, exportFileName } from './files';
+import {
+  addImportedPlaces,
+  parseImportFile,
+  parsePastedText,
+  type ParsedImport,
+} from './importPlaces';
 import { buildLodgingUpdate, pricingModeOf, type LodgingFormInput } from './lodging';
 import { buildLodgingSearchLinks } from './lodgingLinks';
+import {
+  applyAssignmentSuggestion,
+  buildPlaceUpsert,
+  dayAnchor,
+  distanceToAnchor,
+  formatOpeningHoursText,
+  movePlaceToDay,
+  removePlace,
+  reorderPlace,
+  suggestDayForPlace,
+  weekdayLabel,
+  type PlaceFormInput,
+} from './places';
 import { buildSearchLinks, type SearchLink } from './searchLinks';
 import {
   buildSkeletonUpdate,
@@ -82,9 +120,32 @@ function stationUnavailableText(reason: string): string {
   }
 }
 
+let nominatimClientInstance: ReturnType<typeof createNominatimClient> | null = null;
+
+function getNominatimClient(): ReturnType<typeof createNominatimClient> {
+  if (!nominatimClientInstance) {
+    let cache: NominatimCache | undefined;
+    try {
+      cache = typeof localStorage === 'undefined' ? undefined : new LocalStorageNominatimCache(localStorage);
+    } catch {
+      cache = undefined;
+    }
+    nominatimClientInstance = createNominatimClient({ cache });
+  }
+  return nominatimClientInstance;
+}
+
 interface ImportPending {
   incoming: Trip[];
   conflicts: ImportConflict[];
+}
+
+interface PlaceSearchState {
+  segmentId: string;
+  query: string;
+  loading: boolean;
+  results: NominatimResult[];
+  error: string | null;
 }
 
 interface AppState {
@@ -98,6 +159,12 @@ interface AppState {
   editingTransferId: string | null;
   editingLodgingSegmentId: string | null;
   stationLookups: Record<string, StationLookupResult | 'loading'>;
+  addingPlaceSegmentId: string | null;
+  editingPlaceId: string | null;
+  importSegmentId: string | null;
+  importPreview: (ParsedImport & { segmentId: string }) | null;
+  placeSearch: PlaceSearchState | null;
+  dayTripForm: { segmentId: string; date: string } | null;
   importPending: ImportPending | null;
   importErrors: string[];
 }
@@ -145,9 +212,37 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     editingTransferId: null,
     editingLodgingSegmentId: null,
     stationLookups: {},
+    addingPlaceSegmentId: null,
+    editingPlaceId: null,
+    importSegmentId: null,
+    importPreview: null,
+    placeSearch: null,
+    dayTripForm: null,
     importPending: null,
     importErrors: [],
   };
+
+  let activeMaps: L.Map[] = [];
+
+  function disposeMaps(): void {
+    for (const map of activeMaps) {
+      try {
+        map.remove();
+      } catch {
+        // 忽略已移除容器的錯誤
+      }
+    }
+    activeMaps = [];
+  }
+
+  function resetPlaceUi(): void {
+    state.addingPlaceSegmentId = null;
+    state.editingPlaceId = null;
+    state.importSegmentId = null;
+    state.importPreview = null;
+    state.placeSearch = null;
+    state.dayTripForm = null;
+  }
 
   function clearMessages(): void {
     state.error = null;
@@ -155,6 +250,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   }
 
   function render(): void {
+    disposeMaps();
     const trip = state.trips.find((t) => t.id === state.activeTripId) ?? null;
     const banner = state.error
       ? el('div', { class: 'banner banner-error', role: 'alert' }, state.error)
@@ -174,6 +270,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             state.step = 1;
             state.editingTransferId = null;
             state.editingLodgingSegmentId = null;
+            resetPlaceUi();
             clearMessages();
             render();
           },
@@ -207,6 +304,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         body,
       ),
     );
+    if (trip && state.step === 5) initStep5Maps(trip);
   }
 
   function exportAll(): void {
@@ -462,6 +560,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     state.creating = false;
     state.editingTransferId = null;
     state.editingLodgingSegmentId = null;
+    resetPlaceUi();
     clearMessages();
     render();
   }
@@ -563,6 +662,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               state.step = step;
               state.editingTransferId = null;
               state.editingLodgingSegmentId = null;
+              resetPlaceUi();
               clearMessages();
               render();
             },
@@ -578,6 +678,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     if (state.step === 2) content = renderStep2(trip);
     else if (state.step === 3) content = renderStep3(trip);
     else if (state.step === 4) content = renderStep4(trip);
+    else if (state.step === 5) content = renderStep5(trip);
     else if (state.step === 7) content = renderCheckPreview(trip);
     else content = renderPlaceholder(state.step);
 
@@ -1235,6 +1336,980 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             class: 'btn btn-ghost',
             onclick: () => {
               state.editingLodgingSegmentId = null;
+              render();
+            },
+          },
+          '取消',
+        ),
+      ),
+    );
+    return form;
+  }
+
+  // ---------- 步驟 5：景點 ----------
+
+  async function saveTripUpdate(updated: Trip, notice: string): Promise<void> {
+    try {
+      await store.saveTrip(updated);
+      state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
+      state.error = null;
+      state.notice = notice;
+      render();
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  function currentTrip(): Trip | null {
+    return state.trips.find((t) => t.id === state.activeTripId) ?? null;
+  }
+
+  function initStep5Maps(trip: Trip): void {
+    for (const segment of trip.segments) {
+      const container = root.querySelector<HTMLElement>(`[data-map-segment="${segment.id}"]`);
+      if (!container) continue;
+      try {
+        const map = L.map(container, { scrollWheelZoom: false });
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        }).addTo(map);
+        const bounds = L.latLngBounds([]);
+        const addMarker = (coord: Coord, label: string, color: string, radius = 8): void => {
+          if (!isValidCoord(coord)) return;
+          const point = L.latLng(coord.lat, coord.lng);
+          const content = document.createElement('span');
+          content.textContent = label;
+          L.circleMarker(point, { radius, color, fillColor: color, fillOpacity: 0.85, weight: 2 })
+            .addTo(map)
+            .bindPopup(content);
+          bounds.extend(point);
+        };
+        if (segment.lodging) {
+          addMarker(segment.lodging.coord, `住宿：${segment.lodging.name}`, '#2563eb', 10);
+        }
+        for (const dayTrip of segment.dayTrips) {
+          addMarker(dayTrip.centerCoord, `當日往返中心：${dayTrip.centerName}`, '#d97706', 10);
+        }
+        for (const place of segment.places) {
+          addMarker(
+            place.coord,
+            `${place.assignedDate ? `${place.assignedDate} ` : '候選 '}${place.name}`,
+            place.assignedDate ? '#16a34a' : '#64748b',
+          );
+        }
+        if (bounds.isValid()) map.fitBounds(bounds.pad(0.25), { maxZoom: 14 });
+        else map.setView([20, 0], 2);
+        activeMaps.push(map);
+      } catch {
+        container.textContent = '地圖載入失敗';
+      }
+    }
+  }
+
+  async function handleSuggestion(segmentId: string): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      const { trip: updated, assigned } = applyAssignmentSuggestion(trip, segmentId);
+      if (assigned === 0) {
+        state.error = null;
+        state.notice = '沒有可分配的景點（需要未分配景點、有效座標與中心點）';
+        render();
+        return;
+      }
+      await saveTripUpdate(updated, `已依分群建議分配 ${assigned} 個景點`);
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  async function handleAssign(placeId: string, date: string | null): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      const updated = movePlaceToDay(trip, placeId, date);
+      await saveTripUpdate(updated, date === null ? '已移回候選池' : `已分配到 ${date}`);
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  async function handleReorder(placeId: string, direction: -1 | 1): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      await saveTripUpdate(reorderPlace(trip, placeId, direction), '已調整景點順序');
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  async function handleDeletePlace(place: Place): Promise<void> {
+    if (!window.confirm(`確定刪除景點「${place.name}」？此動作無法復原。`)) return;
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      await saveTripUpdate(removePlace(trip, place.id), `已刪除景點「${place.name}」`);
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  async function runNominatimSearch(segmentId: string, query: string): Promise<void> {
+    const q = query.trim();
+    if (q === '') {
+      state.placeSearch = { segmentId, query: '', loading: false, results: [], error: '請輸入搜尋關鍵字' };
+      render();
+      return;
+    }
+    state.placeSearch = { segmentId, query: q, loading: true, results: [], error: null };
+    render();
+    let response: Awaited<ReturnType<ReturnType<typeof createNominatimClient>['search']>>;
+    try {
+      response = await getNominatimClient().search(q);
+    } catch {
+      response = { status: 'unavailable', reason: 'network' };
+    }
+    if (state.placeSearch?.segmentId !== segmentId || state.placeSearch.query !== q) return;
+    if (response.status === 'ok') {
+      state.placeSearch = {
+        segmentId,
+        query: q,
+        loading: false,
+        results: response.results,
+        error: response.results.length === 0 ? '找不到符合的地點' : null,
+      };
+    } else {
+      state.placeSearch = {
+        segmentId,
+        query: q,
+        loading: false,
+        results: [],
+        error: `搜尋失敗：${stationUnavailableText(response.reason)}，請稍後再試`,
+      };
+    }
+    render();
+  }
+
+  async function handleAddSearchResult(segmentId: string, result: NominatimResult): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      const { trip: updated } = addImportedPlaces(trip, segmentId, [
+        { name: result.name, coord: result.coord },
+      ]);
+      await saveTripUpdate(updated, `已加入「${result.name}」到候選池`);
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  function setImportPreview(segmentId: string, parsed: ParsedImport): void {
+    state.importPreview = { segmentId, ...parsed };
+    render();
+  }
+
+  async function handleImportFileChange(segmentId: string, ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setImportPreview(segmentId, parseImportFile(file.name, text));
+    } catch (error) {
+      setImportPreview(segmentId, { places: [], unparsed: [], error: errorMessage(error) });
+    }
+  }
+
+  function handlePasteParse(segmentId: string, text: string): void {
+    if (text.trim() === '') {
+      setImportPreview(segmentId, { places: [], unparsed: [], error: '請先貼上文字或連結' });
+      return;
+    }
+    setImportPreview(segmentId, parsePastedText(text));
+  }
+
+  async function handleConfirmImport(segmentId: string): Promise<void> {
+    const preview = state.importPreview;
+    if (!preview || preview.segmentId !== segmentId || preview.places.length === 0) return;
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      const { trip: updated, added } = addImportedPlaces(trip, segmentId, preview.places);
+      state.importPreview = null;
+      state.importSegmentId = null;
+      await saveTripUpdate(updated, `已新增 ${added} 個景點到候選池`);
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  async function handleRemoveDayTrip(segmentId: string, date: string): Promise<void> {
+    if (!window.confirm(`確定移除 ${date} 的當日往返設定？該日景點將回歸以住宿點半徑檢查。`)) return;
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      await saveTripUpdate(removeDayTrip(trip, segmentId, date), `已移除 ${date} 的當日往返設定`);
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  function renderStep5(trip: Trip): HTMLElement {
+    if (trip.segments.length === 0) {
+      return el(
+        'section',
+        { class: 'card' },
+        el('h2', {}, '步驟 5：景點'),
+        el('p', {}, '此行程沒有段；單日行程目前不提供景點排程。請先到步驟 2 建立段。'),
+      );
+    }
+    return el(
+      'section',
+      { class: 'step-section' },
+      el(
+        'div',
+        { class: 'card' },
+        el('h2', {}, '步驟 5：景點'),
+        el(
+          'p',
+          { class: 'meta' },
+          '每段的候選池、OSM 搜尋、匯入、地圖、每日分配與當日往返日。景點距離以住宿點（當日往返日改以中心點）為圓心檢查；可先按「套用分群建議」再手動微調。',
+        ),
+      ),
+      ...trip.segments.map((segment) => renderPlaceSegmentCard(trip, segment)),
+    );
+  }
+
+  function renderSearchResults(segment: Segment): HTMLElement {
+    const search = state.placeSearch!;
+    if (search.loading) return el('p', { class: 'meta' }, '搜尋中…');
+    if (search.error) return el('p', { class: 'field-hint' }, search.error);
+    void segment;
+    return el(
+      'ul',
+      { class: 'result-list search-results' },
+      ...search.results.map((result) =>
+        el(
+          'li',
+          { class: 'search-result' },
+          el(
+            'div',
+            { class: 'search-result-info' },
+            el('strong', {}, result.name),
+            el('span', { class: 'meta' }, result.displayName),
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-sm',
+              onclick: () => void handleAddSearchResult(search.segmentId, result),
+            },
+            '加入候選池',
+          ),
+        ),
+      ),
+    );
+  }
+
+  function renderImportPanel(segment: Segment): HTMLElement {
+    const preview = state.importPreview?.segmentId === segment.id ? state.importPreview : null;
+    const textarea = el('textarea', {
+      name: 'pasteText',
+      rows: 4,
+      placeholder: '貼上 Google Maps 連結、座標（35.6895, 139.6917）或每行「名稱 緯度, 經度」',
+    });
+    const box = el(
+      'div',
+      { class: 'import-panel' },
+      el('h4', {}, `匯入景點到「${segment.destinationName}」候選池`),
+      el('label', { class: 'field' }, el('span', { class: 'field-label' }, '貼上文字或連結'), textarea),
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          { type: 'button', class: 'btn btn-sm', onclick: () => handlePasteParse(segment.id, textarea.value) },
+          '解析貼上文字',
+        ),
+        el(
+          'label',
+          { class: 'btn btn-sm file-btn' },
+          '選擇檔案（KML／CSV／ICS）',
+          el('input', {
+            type: 'file',
+            accept: '.kml,.csv,.ics',
+            class: 'sr-only',
+            onchange: (ev) => void handleImportFileChange(segment.id, ev),
+          }),
+        ),
+      ),
+    );
+    if (preview) {
+      if (preview.error) box.append(el('div', { class: 'banner banner-error', role: 'alert' }, preview.error));
+      box.append(el('p', {}, `可匯入 ${preview.places.length} 個景點（進入候選池，不自動分配）：`));
+      if (preview.places.length > 0) {
+        box.append(
+          el(
+            'ul',
+            { class: 'detail-list' },
+            ...preview.places.map((place) =>
+              el(
+                'li',
+                {},
+                `${place.name}（${place.coord.lat}, ${place.coord.lng}）${place.notes ? `－${place.notes}` : ''}`,
+              ),
+            ),
+          ),
+        );
+      }
+      if (preview.unparsed.length > 0) {
+        box.append(el('p', { class: 'meta' }, `無法自動解析 ${preview.unparsed.length} 筆（不建立景點）：`));
+        box.append(
+          el(
+            'ul',
+            { class: 'detail-list' },
+            ...preview.unparsed.map((line) => el('li', {}, line)),
+          ),
+        );
+      }
+      box.append(
+        el(
+          'div',
+          { class: 'actions' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-primary btn-sm',
+              disabled: preview.places.length === 0,
+              onclick: () => void handleConfirmImport(segment.id),
+            },
+            '確認匯入',
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-ghost btn-sm',
+              onclick: () => {
+                state.importPreview = null;
+                state.importSegmentId = null;
+                render();
+              },
+            },
+            '取消',
+          ),
+        ),
+      );
+    } else {
+      box.append(
+        el(
+          'p',
+          { class: 'field-hint' },
+          '支援 Google Maps 分享連結（短連結無法解析）、經緯度座標、「名稱 + 座標」多行清單、KML、CSV（name／lat／lng 欄）與 ICS（含 GEO 的事件；無 GEO 只列預覽）。',
+        ),
+      );
+    }
+    return box;
+  }
+
+  function renderPlaceSegmentCard(trip: Trip, segment: Segment): HTMLElement {
+    const dates = scheduleDates(segment.startDate, segment.endDate);
+    const unassignedCount = segment.places.filter((p) => p.assignedDate === null).length;
+    const children: Node[] = [];
+
+    children.push(
+      el(
+        'div',
+        { class: 'transfer-head' },
+        el('div', {}, el('span', { class: 'tag' }, '景點'), el('h3', {}, segment.destinationName)),
+        el('span', { class: 'badge badge-draft' }, `${segment.places.length} 個景點`),
+      ),
+    );
+    children.push(
+      el(
+        'p',
+        { class: 'meta' },
+        `排程日 ${segment.startDate} ～ ${segment.endDate}（退房日）・景點半徑 ${segment.placeRadiusKm} km・候選池 ${unassignedCount} 個`,
+      ),
+    );
+    children.push(
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary btn-sm',
+            onclick: () => {
+              state.addingPlaceSegmentId = segment.id;
+              state.editingPlaceId = null;
+              state.importSegmentId = null;
+              state.importPreview = null;
+              clearMessages();
+              render();
+            },
+          },
+          '新增景點',
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-sm',
+            onclick: () => {
+              state.importSegmentId = segment.id;
+              state.importPreview = null;
+              state.addingPlaceSegmentId = null;
+              state.editingPlaceId = null;
+              clearMessages();
+              render();
+            },
+          },
+          '匯入景點',
+        ),
+        el(
+          'button',
+          { type: 'button', class: 'btn btn-sm', onclick: () => void handleSuggestion(segment.id) },
+          '套用分群建議',
+        ),
+      ),
+    );
+
+    const searchValue = state.placeSearch?.segmentId === segment.id ? state.placeSearch.query : '';
+    const searchInput = el('input', {
+      type: 'text',
+      name: 'osmQuery',
+      value: searchValue,
+      placeholder: '用 OSM（Nominatim）搜尋景點，例如：淺草寺',
+    });
+    children.push(
+      el(
+        'form',
+        {
+          class: 'search-row',
+          onsubmit: (ev) => {
+            ev.preventDefault();
+            void runNominatimSearch(segment.id, searchInput.value);
+          },
+        },
+        searchInput,
+        el('button', { type: 'submit', class: 'btn btn-sm' }, 'OSM 搜尋'),
+      ),
+    );
+    children.push(
+      el('p', { class: 'field-hint' }, '按下搜尋才會送出 Nominatim 請求；兩次搜尋至少間隔 1.1 秒，結果會快取。'),
+    );
+    if (state.placeSearch?.segmentId === segment.id) children.push(renderSearchResults(segment));
+    if (state.importSegmentId === segment.id) children.push(renderImportPanel(segment));
+    if (state.addingPlaceSegmentId === segment.id) {
+      children.push(renderPlaceForm(trip, segment, null));
+    } else if (state.editingPlaceId !== null) {
+      const editing = segment.places.find((p) => p.id === state.editingPlaceId);
+      if (editing) children.push(renderPlaceForm(trip, segment, editing));
+    }
+
+    children.push(el('div', { class: 'map-box', dataset: { mapSegment: segment.id } }));
+    for (const date of dates) children.push(renderDayBox(trip, segment, date));
+    children.push(renderCandidatePool(trip, segment));
+
+    return el('article', { class: 'card place-card' }, ...children);
+  }
+
+  function renderDayBox(trip: Trip, segment: Segment, date: string): HTMLElement {
+    const dayTrip = segment.dayTrips.find((d) => d.date === date);
+    const assigned = segment.places
+      .filter((p) => p.assignedDate === date)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const anchor = dayAnchor(segment, date);
+
+    const box = el(
+      'div',
+      { class: 'day-box' },
+      el(
+        'div',
+        { class: 'day-head' },
+        el('strong', {}, `${date}（週${weekdayLabel(date)}）`),
+        dayTrip ? el('span', { class: 'badge badge-draft' }, `當日往返：${dayTrip.centerName}`) : null,
+      ),
+    );
+    if (dayTrip) {
+      box.append(
+        el(
+          'p',
+          { class: 'meta' },
+          `${DAYTRIP_MODE_LABELS[dayTrip.mode]}・中心半徑 ${dayTrip.radiusKm} km・來回交通 ${
+            dayTrip.roundTripMinutes !== null && dayTrip.roundTripMinutes !== undefined
+              ? `${dayTrip.roundTripMinutes} 分鐘`
+              : '未填'
+          }${dayTrip.notes ? `・${dayTrip.notes}` : ''}`,
+        ),
+      );
+    }
+    box.append(
+      el(
+        'div',
+        { class: 'actions' },
+        dayTrip
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-ghost btn-sm',
+                onclick: () => void handleRemoveDayTrip(segment.id, date),
+              },
+              '移除當日往返',
+            )
+          : el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-sm',
+                onclick: () => {
+                  state.dayTripForm = { segmentId: segment.id, date };
+                  state.addingPlaceSegmentId = null;
+                  state.editingPlaceId = null;
+                  clearMessages();
+                  render();
+                },
+              },
+              '設為當日往返日',
+            ),
+      ),
+    );
+    if (state.dayTripForm?.segmentId === segment.id && state.dayTripForm.date === date) {
+      box.append(renderDayTripForm(trip, segment, date));
+    }
+
+    if (assigned.length === 0) {
+      box.append(el('p', { class: 'meta' }, '尚未安排景點'));
+    } else {
+      const list = el('ol', { class: 'assigned-list' });
+      for (const place of assigned) {
+        const distance = distanceToAnchor(segment, date, place.coord);
+        const distanceText =
+          distance === null
+            ? '無中心點'
+            : `距${anchor?.isDayTrip ? '中心點' : '住宿'} ${distance.toFixed(2)} km`;
+        const stayText =
+          typeof place.stayMinutes === 'number' ? `停留 ${place.stayMinutes} 分` : '停留時間未填';
+        list.append(
+          el(
+            'li',
+            { class: 'assigned-item' },
+            el(
+              'div',
+              { class: 'assigned-info' },
+              el('strong', {}, `${place.order ?? ''}. ${place.name}`),
+              place.mustVisit ? el('span', { class: 'tag' }, '★ 必去') : null,
+              el('span', { class: 'meta' }, `${distanceText}・${stayText}`),
+            ),
+            el(
+              'div',
+              { class: 'row-actions' },
+              el(
+                'button',
+                { type: 'button', class: 'btn btn-sm', title: '上移', onclick: () => void handleReorder(place.id, -1) },
+                '↑',
+              ),
+              el(
+                'button',
+                { type: 'button', class: 'btn btn-sm', title: '下移', onclick: () => void handleReorder(place.id, 1) },
+                '↓',
+              ),
+              el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-sm',
+                  onclick: () => {
+                    state.editingPlaceId = place.id;
+                    state.addingPlaceSegmentId = null;
+                    clearMessages();
+                    render();
+                  },
+                },
+                '編輯',
+              ),
+              el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-sm btn-ghost',
+                  onclick: () => void handleAssign(place.id, null),
+                },
+                '移回候選池',
+              ),
+            ),
+          ),
+        );
+      }
+      box.append(list);
+    }
+    return box;
+  }
+
+  function renderCandidatePool(_trip: Trip, segment: Segment): HTMLElement {
+    const unassigned = segment.places.filter((p) => p.assignedDate === null);
+    const box = el('div', { class: 'pool-box' }, el('h4', {}, `候選池（未分配 ${unassigned.length}）`));
+    if (unassigned.length === 0) {
+      box.append(el('p', { class: 'meta' }, '候選池目前沒有未分配景點。'));
+      return box;
+    }
+    const dates = scheduleDates(segment.startDate, segment.endDate);
+    for (const place of unassigned) {
+      const lodgingDistance = distanceToAnchor(segment, null, place.coord);
+      const suggested = suggestDayForPlace(segment, place.coord);
+      const info: string[] = [];
+      info.push(lodgingDistance === null ? '距住宿：無法計算' : `距住宿 ${lodgingDistance.toFixed(2)} km`);
+      if (suggested) {
+        info.push(
+          `最近中心：${suggested.date}（${suggested.label}，${suggested.distanceKm.toFixed(2)} km）`,
+        );
+      }
+      const select = el(
+        'select',
+        {
+          name: `assign-${place.id}`,
+          'aria-label': `分配 ${place.name} 到日期`,
+          onchange: (ev) => {
+            const value = (ev.target as HTMLSelectElement).value;
+            if (value !== '') void handleAssign(place.id, value);
+          },
+        },
+        el('option', { value: '', selected: true }, '分配到…'),
+        ...dates.map((date) =>
+          el(
+            'option',
+            { value: date },
+            `${date}（週${weekdayLabel(date)}）${segment.dayTrips.some((d) => d.date === date) ? ' 當日往返' : ''}`,
+          ),
+        ),
+      );
+      box.append(
+        el(
+          'div',
+          { class: 'pool-item' },
+          el(
+            'div',
+            { class: 'assigned-info' },
+            el('strong', {}, place.name),
+            place.mustVisit ? el('span', { class: 'tag' }, '★ 必去') : null,
+            el('span', { class: 'meta' }, `座標 ${place.coord.lat}, ${place.coord.lng}`),
+            el('span', { class: 'meta' }, info.join('・')),
+            el(
+              'span',
+              { class: 'meta' },
+              typeof place.stayMinutes === 'number' ? `停留 ${place.stayMinutes} 分` : '停留時間未填',
+            ),
+          ),
+          el(
+            'div',
+            { class: 'row-actions' },
+            select,
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-sm',
+                onclick: () => {
+                  state.editingPlaceId = place.id;
+                  state.addingPlaceSegmentId = null;
+                  state.importSegmentId = null;
+                  state.importPreview = null;
+                  clearMessages();
+                  render();
+                },
+              },
+              '編輯',
+            ),
+            el(
+              'button',
+              { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => void handleDeletePlace(place) },
+              '刪除',
+            ),
+          ),
+        ),
+      );
+    }
+    return box;
+  }
+
+  function renderPlaceForm(trip: Trip, segment: Segment, place: Place | null): HTMLElement {
+    const errBox = el('div', { class: 'banner banner-error', hidden: true, role: 'alert' });
+    const field = (label: string, control: HTMLElement, hint?: string): HTMLElement =>
+      el(
+        'label',
+        { class: 'field' },
+        el('span', { class: 'field-label' }, label),
+        control,
+        hint ? el('span', { class: 'field-hint' }, hint) : null,
+      );
+    const textInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
+      el('input', { type: 'text', name, value, ...extra });
+    const numberInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
+      el('input', { type: 'number', name, value, ...extra });
+
+    const form = el(
+      'form',
+      {
+        class: 'form place-form',
+        dataset: { placeForm: place?.id ?? 'new' },
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          errBox.hidden = true;
+          const valueOf = (name: string): string =>
+            form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+              `[name="${name}"]`,
+            )?.value ?? '';
+          const input: PlaceFormInput = {
+            name: valueOf('name').trim(),
+            lat: valueOf('lat').trim(),
+            lng: valueOf('lng').trim(),
+            stayMinutes: valueOf('stayMinutes').trim(),
+            mustVisit: form.querySelector<HTMLInputElement>('[name="mustVisit"]')?.checked ?? false,
+            tags: valueOf('tags').trim(),
+            ticketAmount: valueOf('ticketAmount').trim(),
+            ticketCurrency: valueOf('ticketCurrency').trim(),
+            openingHoursText: valueOf('openingHours').replace(/\r\n/g, '\n'),
+            lastEntry: valueOf('lastEntry').trim(),
+            notes: valueOf('notes').trim(),
+          };
+          let updated: Trip;
+          try {
+            updated = buildPlaceUpsert(trip, segment.id, place?.id ?? null, input);
+          } catch (error) {
+            showErrors(errBox, [errorMessage(error)]);
+            return;
+          }
+          const validation = validateExportFile(buildExportFile([updated]));
+          if (!validation.ok) {
+            showErrors(
+              errBox,
+              validation.errors.map((e) => e.replace(/^trips\[\d+\]\.?/, '')),
+            );
+            return;
+          }
+          void (async () => {
+            try {
+              await store.saveTrip(updated);
+              state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
+              state.addingPlaceSegmentId = null;
+              state.editingPlaceId = null;
+              state.error = null;
+              state.notice = place ? `已更新景點「${input.name}」` : `已新增景點「${input.name}」`;
+              render();
+            } catch (error) {
+              showErrors(errBox, [errorMessage(error)]);
+            }
+          })();
+        },
+      },
+      el('h4', {}, place ? `編輯景點：${place.name}` : `新增景點到「${segment.destinationName}」候選池`),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field('景點名稱', textInput('name', place?.name ?? '', { required: true })),
+        field('類型標籤（逗號分隔）', textInput('tags', (place?.tags ?? []).join(', '), { placeholder: '寺廟, 夜市' })),
+      ),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field(
+          '緯度（十進位度數）',
+          numberInput('lat', place ? String(place.coord.lat) : '', { step: 'any', placeholder: '35.7148', required: true }),
+        ),
+        field(
+          '經度（十進位度數）',
+          numberInput('lng', place ? String(place.coord.lng) : '', { step: 'any', placeholder: '139.7967', required: true }),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'grid-3' },
+        field(
+          '預計停留時間（分鐘）',
+          numberInput('stayMinutes', place?.stayMinutes !== null && place?.stayMinutes !== undefined ? String(place.stayMinutes) : '', {
+            min: '0',
+            step: '5',
+            placeholder: '未填',
+          }),
+        ),
+        field(
+          '門票（每人單價）',
+          numberInput('ticketAmount', place?.ticketPrice ? String(place.ticketPrice.amount) : '', {
+            min: '0',
+            step: '0.01',
+            placeholder: '免費／未填',
+          }),
+        ),
+        field('門票幣別', textInput('ticketCurrency', place?.ticketPrice?.currency ?? trip.primaryCurrency, { maxlength: 3 })),
+      ),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field('最後入場時間', el('input', { type: 'time', name: 'lastEntry', value: place?.lastEntry ?? '' })),
+        el(
+          'label',
+          { class: 'checkbox-field' },
+          el('input', { type: 'checkbox', name: 'mustVisit', checked: place?.mustVisit ?? false }),
+          el('span', {}, '標記為必去景點（建議分配優先）'),
+        ),
+      ),
+      field(
+        '開放時間（選填）',
+        el('textarea', {
+          name: 'openingHours',
+          rows: 3,
+          value: formatOpeningHoursText(place?.openingHours),
+          placeholder: 'mon-fri 09:00-21:00\nsat 09:00-12:00,13:00-17:00\nsun closed',
+        }),
+        '每行 <星期> <時段>：星期可用 mon、mon-fri、mon,wed,fri；公休寫 closed。未列出的星期視為未知（C6 不檢查）。',
+      ),
+      field('備註', el('textarea', { name: 'notes', rows: 2, value: place?.notes ?? '' })),
+      el('p', { class: 'field-hint' }, '可用上方 OSM 搜尋直接加入候選池，再編輯這裡的停留時間與其他欄位。'),
+      errBox,
+      el(
+        'div',
+        { class: 'actions' },
+        el('button', { type: 'submit', class: 'btn btn-primary' }, place ? '儲存變更' : '新增景點'),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost',
+            onclick: () => {
+              state.addingPlaceSegmentId = null;
+              state.editingPlaceId = null;
+              render();
+            },
+          },
+          '取消',
+        ),
+      ),
+    );
+    return form;
+  }
+
+  function renderDayTripForm(trip: Trip, segment: Segment, date: string): HTMLElement {
+    const errBox = el('div', { class: 'banner banner-error', hidden: true, role: 'alert' });
+    const field = (label: string, control: HTMLElement, hint?: string): HTMLElement =>
+      el(
+        'label',
+        { class: 'field' },
+        el('span', { class: 'field-label' }, label),
+        control,
+        hint ? el('span', { class: 'field-hint' }, hint) : null,
+      );
+    const textInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
+      el('input', { type: 'text', name, value, ...extra });
+    const numberInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
+      el('input', { type: 'number', name, value, ...extra });
+    const modeSelect = el(
+      'select',
+      { name: 'dtMode' },
+      ...(['hsr', 'train', 'bus', 'drive', 'other'] as DayTripMode[]).map((mode) =>
+        el('option', { value: mode, selected: mode === 'train' }, DAYTRIP_MODE_LABELS[mode]),
+      ),
+    );
+
+    const form = el(
+      'form',
+      {
+        class: 'form daytrip-form',
+        dataset: { daytripForm: `${segment.id}:${date}` },
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          errBox.hidden = true;
+          const valueOf = (name: string): string =>
+            form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+              `[name="${name}"]`,
+            )?.value.trim() ?? '';
+          const input: DayTripFormInput = {
+            date,
+            mode: valueOf('dtMode') as DayTripMode,
+            centerName: valueOf('dtCenterName'),
+            centerLat: valueOf('dtCenterLat'),
+            centerLng: valueOf('dtCenterLng'),
+            radiusKm: valueOf('dtRadiusKm') === '' ? '3' : valueOf('dtRadiusKm'),
+            roundTripMinutes: valueOf('dtRoundTripMinutes'),
+            notes: valueOf('dtNotes'),
+          };
+          let updated: Trip;
+          try {
+            updated = buildDayTripUpsert(trip, segment.id, input);
+          } catch (error) {
+            showErrors(errBox, [errorMessage(error)]);
+            return;
+          }
+          const validation = validateExportFile(buildExportFile([updated]));
+          if (!validation.ok) {
+            showErrors(
+              errBox,
+              validation.errors.map((e) => e.replace(/^trips\[\d+\]\.?/, '')),
+            );
+            return;
+          }
+          void (async () => {
+            try {
+              await store.saveTrip(updated);
+              state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
+              state.dayTripForm = null;
+              state.error = null;
+              state.notice = `已設定 ${date} 為當日往返日`;
+              render();
+            } catch (error) {
+              showErrors(errBox, [errorMessage(error)]);
+            }
+          })();
+        },
+      },
+      el('h5', {}, `當日往返日設定：${date}`),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field('主要交通方式', modeSelect),
+        field('目的地中心點名稱', textInput('dtCenterName', '', { placeholder: '例如：鎌倉站', required: true })),
+        field('中心點緯度', numberInput('dtCenterLat', '', { step: 'any', placeholder: '35.3192', required: true })),
+        field('中心點經度', numberInput('dtCenterLng', '', { step: 'any', placeholder: '139.5504', required: true })),
+        field(
+          '當日往返半徑（km）',
+          numberInput('dtRadiusKm', '3', { min: '0.1', step: '0.1', required: true }),
+          '預設 3 km；該天景點改以中心點為圓心檢查。',
+        ),
+        field(
+          '來回交通時間（分鐘，選填）',
+          numberInput('dtRoundTripMinutes', '', { min: '0', step: '5', placeholder: '未填' }),
+          '未填時 C4 會發出警告並以 0 計。',
+        ),
+      ),
+      field('備註', el('textarea', { name: 'dtNotes', rows: 2, value: '' })),
+      errBox,
+      el(
+        'div',
+        { class: 'actions' },
+        el('button', { type: 'submit', class: 'btn btn-primary btn-sm' }, '儲存當日往返設定'),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost btn-sm',
+            onclick: () => {
+              state.dayTripForm = null;
               render();
             },
           },
