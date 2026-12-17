@@ -65,12 +65,18 @@
   - `.github/workflows/deploy.yml`：push `main` 時 `npm ci` → `npm test` → `npm run build` → 發佈 Pages。
   - 注意：`git remote` 尚未設定、沒有 `gh` CLI，**尚未實際 push 或部署**。
 
+- [已做] **後續改進（住宿／當日往返中心點 OSM 搜尋）**：
+  - `src/ui/coordinateSearch.ts`：表單內嵌 Nominatim 搜尋框（按鈕／Enter 才送出，與景點搜尋共用同一個 client、1.1 秒間隔與快取）；`applyLodgingSearchPick`（座標必填更新，名稱／地址僅在原空白時帶入）、`applyDayTripSearchPick`（座標更新，名稱僅空白時帶入）。
+  - `src/ui/app.ts`：住宿表單與當日往返表單各加入「用 OSM 搜尋…帶入座標」搜尋框。
+  - `scripts/smoke.mjs`：加入 mock Nominatim 回應，驗證住宿搜尋帶入座標／名稱／地址；smoke 再次通過。
+  - 測試：23 files、222 tests passed。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
 2. Android 實機（23078PND5G／Android 16／Chrome 159.0.8154.81，透過 adb + CDP）已確認：線上載入、manifest 相對路徑、Service Worker 接管、`Page.getInstallabilityErrors` 為空（可安裝）、離線重新載入正常、手機上新增行程並進入步驟 2、刪除測試行程後殘留 0、page error 0（測試行程已清除）。
 3. 仍待手動確認：實際從 Chrome 選單「安裝應用程式／加到主畫面」、iPhone Safari 加入主畫面、已瀏覽 OSM 圖磚的離線查看（手機上未實際走過地圖步驟）、把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
-4. 可選改進：把 Nominatim client 接到住宿與當日往返中心點座標欄位；當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
+4. 可選改進：當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義；外部連結模板（Trip.com／Booking／Agoda／Skyscanner）真實網路參數校正。
 
 ## [待決]
 
@@ -78,7 +84,7 @@
 - 手機實機（Android Chrome、iPhone Safari）PWA 安裝與離線尚未驗證（目前環境無實機／未部署）。
 - T5 的 UI 尚未經真實瀏覽器手動操作驗證（僅型別檢查、build、純函式與狀態運算單元測試）；建議下次開發前先 `npm run dev` 手動走一遍步驟 1–2。
 - 步驟 6 的狀態目前跟隨步驟 5（完成／進行中／未開始），等 T9 有實際欄位後再細化。
-- 住宿座標目前仍只能手動輸入；T8 已建立 Nominatim client，可再把它接到住宿與當日往返中心點欄位。
+- 住宿與當日往返中心點已可用 OSM 搜尋帶入座標（Nominatim；輸入住宿名稱等關鍵字即可，選取結果後帶入座標，空白的名稱／地址一併填入）。
 - 景點表單目前未提供「分類標籤」自動完成與拖曳排序（依規格以按鈕上移／下移、下拉選單分配）；「實際交通時間」回填欄位留到 T9。
 - 當日往返設定目前只能新增與移除，尚未提供編輯（需先移除再新增）。
 - Google Maps 短連結（maps.app.goo.gl）無法離線解析，會列在匯入未解析清單；需手動展開成長連結或直接貼座標。
@@ -141,7 +147,8 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：22 files、219 tests passed（2026-12-17，含 T11）。
+- [證據] `npx vitest run`：23 files、222 tests passed（2026-12-17，含 OSM 座標搜尋改進）。
+- [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [證據] `npm run smoke`：2026-12-17 通過（headless Chrome，`/SchedMyTour/` 子路徑，含離線重載與 ICS／Markdown 下載）。

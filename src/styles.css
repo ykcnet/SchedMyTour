@@ -531,6 +531,19 @@ a.btn {
   margin-bottom: 0.25rem;
 }
 
+.coord-search-field {
+  margin-bottom: 0.5rem;
+}
+
+.coord-search-field .field-label {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.coord-search {
+  margin-bottom: 0.85rem;
+}
+
 .search-row input {
   flex: 1;
 }

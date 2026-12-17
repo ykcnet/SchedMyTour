@@ -49,6 +49,11 @@ import { tripExportFileName } from '../export/filenames';
 import { buildIcs } from '../export/ics';
 import { buildMarkdown } from '../export/markdown';
 import { planCheckNavigation } from './checkNav';
+import {
+  applyDayTripSearchPick,
+  applyLodgingSearchPick,
+  createCoordinateSearchBox,
+} from './coordinateSearch';
 import { el, type ElProps } from './dom';
 import { downloadText, exportFileName } from './files';
 import {
@@ -1209,6 +1214,26 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ['total', '整段住宿總價'],
     ];
 
+    const coordSearchBox = createCoordinateSearchBox({
+      placeholder: '搜尋住宿地點（例如：東京站前飯店）',
+      search: (query) => getNominatimClient().search(query),
+      onPick: (result) => {
+        const nameInput = form.querySelector<HTMLInputElement>('[name="name"]');
+        const addressInput = form.querySelector<HTMLInputElement>('[name="address"]');
+        const latInput = form.querySelector<HTMLInputElement>('[name="lat"]');
+        const lngInput = form.querySelector<HTMLInputElement>('[name="lng"]');
+        if (!nameInput || !addressInput || !latInput || !lngInput) return;
+        const picked = applyLodgingSearchPick(
+          { name: nameInput.value, address: addressInput.value, lat: latInput.value, lng: lngInput.value },
+          result,
+        );
+        nameInput.value = picked.name;
+        addressInput.value = picked.address;
+        latInput.value = picked.lat;
+        lngInput.value = picked.lng;
+      },
+    });
+
     const form = el(
       'form',
       {
@@ -1270,6 +1295,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         },
       },
       el('h2', {}, `住宿：${segment.destinationName}`),
+      el(
+        'div',
+        { class: 'coord-search-field' },
+        el('span', { class: 'field-label' }, '用 OSM 搜尋住宿地點帶入座標與地址'),
+        coordSearchBox,
+      ),
       el(
         'div',
         { class: 'grid-2' },
@@ -2264,6 +2295,24 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ),
     );
 
+    const coordSearchBox = createCoordinateSearchBox({
+      placeholder: '搜尋中心點（例如：鎌倉站）',
+      search: (query) => getNominatimClient().search(query),
+      onPick: (result) => {
+        const nameInput = form.querySelector<HTMLInputElement>('[name="dtCenterName"]');
+        const latInput = form.querySelector<HTMLInputElement>('[name="dtCenterLat"]');
+        const lngInput = form.querySelector<HTMLInputElement>('[name="dtCenterLng"]');
+        if (!nameInput || !latInput || !lngInput) return;
+        const picked = applyDayTripSearchPick(
+          { centerName: nameInput.value, centerLat: latInput.value, centerLng: lngInput.value },
+          result,
+        );
+        nameInput.value = picked.centerName;
+        latInput.value = picked.centerLat;
+        lngInput.value = picked.centerLng;
+      },
+    });
+
     const form = el(
       'form',
       {
@@ -2316,6 +2365,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         },
       },
       el('h5', {}, `當日往返日設定：${date}`),
+      el(
+        'div',
+        { class: 'coord-search-field' },
+        el('span', { class: 'field-label' }, '用 OSM 搜尋中心點帶入名稱與座標'),
+        coordSearchBox,
+      ),
       el(
         'div',
         { class: 'grid-2' },

@@ -91,6 +91,21 @@ page.on('console', (msg) => {
 await context.route('https://*.tile.openstreetmap.org/**', (route) =>
   route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG }),
 );
+// Nominatim 搜尋以固定回應模擬，驗證 OSM 搜尋帶入表單的流程
+await context.route('https://nominatim.openstreetmap.org/**', (route) =>
+  route.fulfill({
+    status: 200,
+    headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    body: JSON.stringify([
+      {
+        name: '東京站前飯店',
+        display_name: '東京站前飯店, 千代田區, 東京, 日本',
+        lat: '35.6812',
+        lon: '139.7671',
+      },
+    ]),
+  }),
+);
 
 const log = (message) => console.log(`[smoke] ${message}`);
 const navTo = async (label) => {
@@ -146,14 +161,24 @@ try {
   await page.waitForSelector('.banner-ok:has-text("已儲存去程城市間交通")');
   await transferCards.nth(0).locator('a', { hasText: 'Google Flights' }).waitFor();
 
-  log('步驟 4：新增東京住宿');
+  log('步驟 4：以 OSM 搜尋帶入住宿座標並儲存東京住宿');
   await navTo('住宿');
   await page.waitForSelector('h2:has-text("步驟 4：住宿")');
   await page.locator('.lodging-card').nth(0).getByRole('button', { name: '新增住宿' }).click();
   form = page.locator('[data-lodging-form]');
-  await form.locator('[name="name"]').fill('東京站前飯店');
-  await form.locator('[name="lat"]').fill('35.6812');
-  await form.locator('[name="lng"]').fill('139.7671');
+  await form.locator('[name="coordSearch"]').fill('東京站前飯店');
+  await form.getByRole('button', { name: '搜尋地點' }).click();
+  await form.locator('.search-result').getByRole('button', { name: '帶入' }).click();
+  const pickedLat = await form.locator('[name="lat"]').inputValue();
+  const pickedLng = await form.locator('[name="lng"]').inputValue();
+  const pickedName = await form.locator('[name="name"]').inputValue();
+  const pickedAddress = await form.locator('[name="address"]').inputValue();
+  if (pickedLat !== '35.6812' || pickedLng !== '139.7671') {
+    throw new Error(`OSM 搜尋未帶入座標：${pickedLat},${pickedLng}`);
+  }
+  if (pickedName !== '東京站前飯店' || !pickedAddress.includes('千代田區')) {
+    throw new Error('OSM 搜尋未帶入名稱或地址');
+  }
   await form.locator('select[name="pricingMode"]').selectOption('perNight');
   await form.locator('[name="pricingAmount"]').fill('5000');
   await form.locator('[name="pricingCurrency"]').fill('TWD');
