@@ -55,6 +55,6 @@ GitHub 倉庫為 `https://github.com/ykcnet/SchedMyTour`（public）。首次部
 ## 已知限制
 
 - 手機實機（Android Chrome／iPhone Safari）安裝與離線尚未實測；煙霧測試只在桌面 headless Chrome/Edge 跑過。
-- Overpass／Nominatim／Google Maps／Trip.com 等外部服務未在真實網路逐項驗證參數；Google Maps 短連結（maps.app.goo.gl）無法離線解析。
+- 外部連結（Trip.com、Booking.com、Agoda、Skyscanner、Google Flights／Hotels／Maps、各地訂票網站）的查詢參數已依 2026-12-17 實際 HTTP 請求校正；這些網站參數可能改動，且 Agoda 以地名查詢時仍需在網站上按一次搜尋。Google Maps 短連結（maps.app.goo.gl）無法離線解析。
 - 住宿與當日往返中心點可用 OSM（Nominatim）搜尋帶入座標與名稱／地址（需網路）；當日往返設定僅能新增／移除；景點未提供拖曳排序（以按鈕操作）。
 - 單日行程（無段）目前不支援手動新增 Transfer（規格缺口，見 HANDOFF）。

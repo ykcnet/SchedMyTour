@@ -29,11 +29,9 @@ describe('訂房搜尋連結模板', () => {
     );
 
     const agoda = links.find((l) => l.label === 'Agoda')!;
-    expect(agoda.url).toContain(`textToSearch=${encodeURIComponent('東京')}`);
-    expect(agoda.url).toContain('checkIn=2026-04-01');
-    expect(agoda.url).toContain('checkOut=2026-04-04');
-    expect(agoda.url).toContain('adults=2');
-    expect(agoda.url).toContain('rooms=1');
+    expect(agoda.url).toBe(
+      `https://www.agoda.com/?textToSearch=${encodeURIComponent('東京')}&checkIn=2026-04-01&checkOut=2026-04-04&los=3&rooms=1&adults=2`,
+    );
   });
 
   it('預算上限不影響連結（網站無通用參數），仍正常產生連結', () => {

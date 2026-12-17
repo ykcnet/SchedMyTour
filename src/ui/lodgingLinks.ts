@@ -1,4 +1,4 @@
-import { isValidLocalDate } from '../model/dates';
+import { diffDays, isValidLocalDate } from '../model/dates';
 import type { Money } from '../model/types';
 import type { SearchLink } from './searchLinks';
 
@@ -16,6 +16,7 @@ interface LodgingLinkParams {
   checkIn: string;
   checkOut: string;
   adults: string;
+  nights: string;
 }
 
 export interface LodgingLinkTemplate {
@@ -36,9 +37,10 @@ export const LODGING_LINK_TEMPLATES: LodgingLinkTemplate[] = [
       `https://www.booking.com/searchresults.html?ss=${p.destinationEnc}&checkin=${p.checkIn}&checkout=${p.checkOut}&group_adults=${p.adults}&no_rooms=1&group_children=0`,
   },
   {
+    // Agoda 以地名搜尋需在首頁帶參數填入表單（沒有城市代碼時仍要按一次搜尋）
     label: 'Agoda',
     url: (p) =>
-      `https://www.agoda.com/search?textToSearch=${p.destinationEnc}&checkIn=${p.checkIn}&checkOut=${p.checkOut}&adults=${p.adults}&rooms=1`,
+      `https://www.agoda.com/?textToSearch=${p.destinationEnc}&checkIn=${p.checkIn}&checkOut=${p.checkOut}&los=${p.nights}&rooms=1&adults=${p.adults}`,
   },
   {
     label: 'Google 住宿搜尋',
@@ -66,6 +68,7 @@ export function buildLodgingSearchLinks(input: LodgingSearchInput): SearchLink[]
     checkIn: input.checkIn,
     checkOut: input.checkOut,
     adults: String(input.travelers),
+    nights: String(diffDays(input.checkIn, input.checkOut)),
   };
   return LODGING_LINK_TEMPLATES.map((template) => ({ label: template.label, url: template.url(params) }));
 }

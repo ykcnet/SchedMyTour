@@ -71,12 +71,18 @@
   - `scripts/smoke.mjs`：加入 mock Nominatim 回應，驗證住宿搜尋帶入座標／名稱／地址；smoke 再次通過。
   - 測試：23 files、222 tests passed。
 
+- [已做] **外部連結模板網路實測與校正**（2026-12-17，實際 HTTP 請求）：
+  - 可正常連線且保留參數：Trip.com（200，參數保留）、Booking.com（202 為 bot 驗證頁，參數保留）、Google Hotels（200）、Google Maps 路線／搜尋（200）、台灣高鐵（200）、台鐵（200 轉址正常）、えきねっと（200）、JR おでかけネット（200）。
+  - Google Flights 被導到 Google 驗證頁、Skyscanner 被導到 captcha（路徑保留），無法在伺服器端確認結果頁，但網址格式保留。
+  - **Agoda 修正**：原 `/search?textToSearch=...` 會被轉到首頁且參數消失；依 2026 實測格式改為 `https://www.agoda.com/?textToSearch=...&checkIn=...&checkOut=...&los=<晚數>&rooms=1&adults=<人數>`（`los` 以 `diffDays` 計算）。
+  - **日本高速巴士連結修正**：`https://www.j-bus.co.jp/` 在本機 TLS 連線失敗，改用 `https://www.kakuyasubus.jp/`（HTTP 200）。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
 2. Android 實機（23078PND5G／Android 16／Chrome 159.0.8154.81，透過 adb + CDP）已確認：線上載入、manifest 相對路徑、Service Worker 接管、`Page.getInstallabilityErrors` 為空（可安裝）、離線重新載入正常、手機上新增行程並進入步驟 2、刪除測試行程後殘留 0、page error 0（測試行程已清除）。
 3. 仍待手動確認：實際從 Chrome 選單「安裝應用程式／加到主畫面」、iPhone Safari 加入主畫面、已瀏覽 OSM 圖磚的離線查看（手機上未實際走過地圖步驟）、把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
-4. 可選改進：當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義；外部連結模板（Trip.com／Booking／Agoda／Skyscanner）真實網路參數校正。
+4. 可選改進：當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
 
 ## [待決]
 

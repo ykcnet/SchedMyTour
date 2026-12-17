@@ -68,7 +68,7 @@ export const REGION_BOOKING_TEMPLATES: Record<string, LinkTemplate[]> = {
   'Asia/Tokyo': [
     { label: 'JR 東日本 えきねっと', url: () => 'https://www.eki-net.com/' },
     { label: 'JR 西日本 おでかけネット', url: () => 'https://www.jr-odekake.net/' },
-    { label: '高速巴士 発車オーライネット', url: () => 'https://www.j-bus.co.jp/' },
+    { label: '高速巴士（Kakuyasu Bus 比較預約）', url: () => 'https://www.kakuyasubus.jp/' },
   ],
 };
 
