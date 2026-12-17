@@ -67,7 +67,7 @@
 
 ## 下一步（使用者操作）
 
-1. 建立 GitHub 倉庫 `SchedMyTour` → `git remote add origin ...` → `git push -u origin main` → Settings → Pages → Source 選 GitHub Actions（詳見 `README.md`）。
+1. GitHub 倉庫已建立：`https://github.com/ykcnet/ShedMyTour`（名稱沿用 `ShedMyTour`）；remote `origin` 已設定、`main` 已推送；到倉庫 **Settings → Pages → Source** 選 **GitHub Actions**，workflow 會自動部署到 `https://ykcnet.github.io/ShedMyTour/`。
 2. 部署後用 Android Chrome／iPhone Safari 實測安裝、離線開啟、已瀏覽圖磚離線查看，以及把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
 3. 可選改進：把 Nominatim client 接到住宿與當日往返中心點座標欄位；當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
 

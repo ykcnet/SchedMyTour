@@ -33,16 +33,16 @@ npm run smoke            # 端對端煙霧測試（需先 build，使用系統 C
 
 ## 部署到 GitHub Pages
 
-倉庫尚未設定遠端，需手動執行一次：
+GitHub 倉庫為 `https://github.com/ykcnet/ShedMyTour`（public）。首次部署步驟：
 
-1. 在 GitHub 建立倉庫 `SchedMyTour`（public，Pages 免費方案需要）。
-2. 在本機設定遠端並推送 `main`：
+1. 本機已設定 remote `origin` 並推送 `main`：
    ```powershell
-   git remote add origin git@github.com:<帳號>/SchedMyTour.git
    git push -u origin main
    ```
-3. 到倉庫 **Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**。
-4. `.github/workflows/deploy.yml` 會在 push 到 `main` 時執行 `npm ci`、`npm test`、`npm run build`，並把 `dist/` 發佈到 `https://<帳號>.github.io/SchedMyTour/`。
+2. 到倉庫 **Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**（只需設定一次）。
+3. `.github/workflows/deploy.yml` 會在 push 到 `main` 時執行 `npm ci`、`npm test`、`npm run build`，並把 `dist/` 發佈到 `https://ykcnet.github.io/ShedMyTour/`。
+
+> 倉庫名稱是 `ShedMyTour`（沿用最初資料夾名稱），產品文件內名稱為 `SchedMyTour`；程式全部使用相對路徑，不依賴倉庫名稱。
 
 `vite.config.ts` 使用 `base: './'`、manifest 使用相對路徑 `start_url`／`scope`，`dist/.nojekyll` 與 Service Worker scope 皆已配合子路徑。
 
