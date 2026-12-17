@@ -19,6 +19,8 @@ export interface ElProps {
   title?: string;
   href?: string;
   download?: string;
+  target?: string;
+  rel?: string;
   accept?: string;
   rows?: number;
   cols?: number;

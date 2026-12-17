@@ -9,7 +9,7 @@ import {
   newId,
 } from '../model/factories';
 import { cloneTripWithNewIds } from '../model/nodes';
-import type { CheckResult, Money, Trip } from '../model/types';
+import type { CheckResult, Money, Transfer, TransferMode, Trip } from '../model/types';
 import { parseExportJson, SCHEMA_VERSION, validateExportFile } from '../model/validate';
 import type { TripStore } from '../storage/db';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../storage/export';
 import { el, type ElProps } from './dom';
 import { downloadText, exportFileName } from './files';
+import { buildSearchLinks, type SearchLink } from './searchLinks';
 import {
   buildSkeletonUpdate,
   describeSummary,
@@ -32,6 +33,21 @@ import {
   type SkeletonSegmentInput,
 } from './skeleton';
 import { computeStepStatuses, STEP_STATUS_TEXT, STEP_TITLES } from './status';
+import { buildTransferUpdate, isCompleteTransfer, type TransferFormInput } from './transfer';
+
+const TRANSFER_NODE_LABELS: Record<Transfer['nodeType'], string> = {
+  outbound: '去程',
+  'inter-segment': '段間移動',
+  inbound: '回程',
+};
+
+const TRANSFER_MODE_LABELS: Record<TransferMode, string> = {
+  plane: '飛機',
+  hsr: '高鐵',
+  train: '火車',
+  bus: '巴士',
+  other: '其他',
+};
 
 interface ImportPending {
   incoming: Trip[];
@@ -46,6 +62,7 @@ interface AppState {
   error: string | null;
   notice: string | null;
   creating: boolean;
+  editingTransferId: string | null;
   importPending: ImportPending | null;
   importErrors: string[];
 }
@@ -90,6 +107,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     error: null,
     notice: null,
     creating: false,
+    editingTransferId: null,
     importPending: null,
     importErrors: [],
   };
@@ -403,6 +421,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     state.activeTripId = id;
     state.step = 2;
     state.creating = false;
+    state.editingTransferId = null;
     clearMessages();
     render();
   }
@@ -502,6 +521,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             class: `step-btn${state.step === step ? ' is-current' : ''}`,
             onclick: () => {
               state.step = step;
+              state.editingTransferId = null;
               clearMessages();
               render();
             },
@@ -515,6 +535,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
     let content: HTMLElement;
     if (state.step === 2) content = renderStep2(trip);
+    else if (state.step === 3) content = renderStep3(trip);
     else if (state.step === 7) content = renderCheckPreview(trip);
     else content = renderPlaceholder(state.step);
 
@@ -548,6 +569,260 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       nav,
       content,
     );
+  }
+
+  // ---------- 步驟 3：城市間交通 ----------
+
+  function renderStep3(trip: Trip): HTMLElement {
+    if (trip.transfers.length === 0) {
+      return el(
+        'section',
+        { class: 'card' },
+        el('h2', {}, '步驟 3：城市間交通'),
+        el(
+          'p',
+          {},
+          '此行程目前沒有城市間交通節點。非單日行程請先到步驟 2 建立段，系統會自動產生去程、段間與回程節點。',
+        ),
+      );
+    }
+    return el(
+      'section',
+      { class: 'step-section' },
+      el(
+        'div',
+        { class: 'card' },
+        el('h2', {}, '步驟 3：城市間交通'),
+        el(
+          'p',
+          { class: 'meta' },
+          '不串接任何票價 API：先用搜尋／訂票連結查詢，選定後手動填回。未填齊交通方式與時間的節點標示為「草稿」，檢查引擎只提示警告。',
+        ),
+      ),
+      ...trip.transfers.map((transfer) => renderTransferCard(trip, transfer)),
+    );
+  }
+
+  function renderTransferCard(trip: Trip, transfer: Transfer): HTMLElement {
+    if (state.editingTransferId === transfer.id) return renderTransferForm(trip, transfer);
+    const complete = isCompleteTransfer(transfer);
+    const links = buildSearchLinks(transfer);
+    const details: string[] = [
+      `出發：${transfer.departure ? transfer.departure.replace('T', ' ') : '未填'}（${transfer.originTimezone}）`,
+      `抵達：${transfer.arrival ? transfer.arrival.replace('T', ' ') : '未填'}（${transfer.destinationTimezone}）`,
+    ];
+    if (transfer.serviceNumber) details.push(`班次／航班：${transfer.serviceNumber}`);
+    if (transfer.price) details.push(`價格：${transfer.price.amount} ${transfer.price.currency}`);
+    if (transfer.originStation || transfer.destinationStation) {
+      details.push(`車站／機場：${transfer.originStation || '未填'} → ${transfer.destinationStation || '未填'}`);
+    }
+    if (transfer.bookingRef) details.push(`訂位代號：${transfer.bookingRef}`);
+    if (transfer.notes) details.push(`備註：${transfer.notes}`);
+
+    const linkButton = (link: SearchLink): HTMLElement =>
+      el(
+        'a',
+        { class: 'btn btn-sm', href: link.url, target: '_blank', rel: 'noopener noreferrer' },
+        link.label,
+      );
+
+    return el(
+      'article',
+      { class: 'card transfer-card' },
+      el(
+        'div',
+        { class: 'transfer-head' },
+        el(
+          'div',
+          {},
+          el('span', { class: 'tag' }, TRANSFER_NODE_LABELS[transfer.nodeType]),
+          el('h3', {}, `${transfer.originName} → ${transfer.destinationName}`),
+        ),
+        el('span', { class: `badge ${complete ? 'badge-done' : 'badge-draft'}` }, complete ? '已完成' : '草稿'),
+      ),
+      el('p', { class: 'meta' }, transfer.mode ? TRANSFER_MODE_LABELS[transfer.mode] : '交通方式未選'),
+      el('ul', { class: 'detail-list' }, ...details.map((line) => el('li', {}, line))),
+      links.flight.length > 0
+        ? el(
+            'div',
+            { class: 'link-group' },
+            el('span', { class: 'link-label' }, '航班搜尋'),
+            ...links.flight.map(linkButton),
+          )
+        : el(
+            'p',
+            { class: 'field-hint' },
+            '填入有效的出發日期時間後，會產生 Google Flights／Skyscanner 搜尋連結。',
+          ),
+      el(
+        'div',
+        { class: 'link-group' },
+        el('span', { class: 'link-label' }, '鐵路／巴士訂票'),
+        ...links.booking.map(linkButton),
+      ),
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary',
+            onclick: () => {
+              state.editingTransferId = transfer.id;
+              clearMessages();
+              render();
+            },
+          },
+          '編輯／填寫',
+        ),
+      ),
+    );
+  }
+
+  function renderTransferForm(trip: Trip, transfer: Transfer): HTMLElement {
+    const errBox = el('div', { class: 'banner banner-error', hidden: true, role: 'alert' });
+    const field = (label: string, control: HTMLElement, hint?: string): HTMLElement =>
+      el(
+        'label',
+        { class: 'field' },
+        el('span', { class: 'field-label' }, label),
+        control,
+        hint ? el('span', { class: 'field-hint' }, hint) : null,
+      );
+    const textInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
+      el('input', { type: 'text', name, value, ...extra });
+    const numberInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
+      el('input', { type: 'number', name, value, ...extra });
+    const modeOptions: Array<[string, string]> = [
+      ['', '未選（草稿）'],
+      ['plane', '飛機'],
+      ['hsr', '高鐵'],
+      ['train', '火車'],
+      ['bus', '巴士'],
+      ['other', '其他'],
+    ];
+
+    const form = el(
+      'form',
+      {
+        class: 'card form',
+        dataset: { transferForm: transfer.id },
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          errBox.hidden = true;
+          const valueOf = (name: string): string =>
+            form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+              `[name="${name}"]`,
+            )?.value.trim() ?? '';
+          const modeRaw = valueOf('mode');
+          const input: TransferFormInput = {
+            mode: modeRaw === '' ? null : (modeRaw as TransferMode),
+            originName: valueOf('originName'),
+            originTimezone: valueOf('originTimezone'),
+            destinationName: valueOf('destinationName'),
+            destinationTimezone: valueOf('destinationTimezone'),
+            departure: valueOf('departure'),
+            arrival: valueOf('arrival'),
+            serviceNumber: valueOf('serviceNumber'),
+            priceAmount: valueOf('priceAmount'),
+            priceCurrency: valueOf('priceCurrency'),
+            bookingRef: valueOf('bookingRef'),
+            originStation: valueOf('originStation'),
+            destinationStation: valueOf('destinationStation'),
+            notes: valueOf('notes'),
+          };
+          let updated: Trip;
+          try {
+            updated = buildTransferUpdate(trip, transfer.id, input);
+          } catch (error) {
+            showErrors(errBox, [errorMessage(error)]);
+            return;
+          }
+          const validation = validateExportFile(buildExportFile([updated]));
+          if (!validation.ok) {
+            showErrors(
+              errBox,
+              validation.errors.map((e) => e.replace(/^trips\[\d+\]\.?/, '')),
+            );
+            return;
+          }
+          void (async () => {
+            try {
+              await store.saveTrip(updated);
+              state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
+              state.editingTransferId = null;
+              state.error = null;
+              state.notice = `已儲存${TRANSFER_NODE_LABELS[transfer.nodeType]}城市間交通`;
+              render();
+            } catch (error) {
+              showErrors(errBox, [errorMessage(error)]);
+            }
+          })();
+        },
+      },
+      el('h2', {}, `編輯${TRANSFER_NODE_LABELS[transfer.nodeType]}：${transfer.originName} → ${transfer.destinationName}`),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field(
+          '交通方式',
+          el(
+            'select',
+            { name: 'mode' },
+            ...modeOptions.map(([value, label]) =>
+              el('option', { value, selected: (transfer.mode ?? '') === value }, label),
+            ),
+          ),
+        ),
+        field('班次／航班編號', textInput('serviceNumber', transfer.serviceNumber ?? '')),
+        field('出發地名稱', textInput('originName', transfer.originName, { required: true })),
+        field('出發地時區', textInput('originTimezone', transfer.originTimezone, { list: 'tz-list', required: true })),
+        field('目的地名稱', textInput('destinationName', transfer.destinationName, { required: true })),
+        field('目的地時區', textInput('destinationTimezone', transfer.destinationTimezone, { list: 'tz-list', required: true })),
+        field(
+          '出發日期時間（出發地當地）',
+          el('input', { type: 'datetime-local', name: 'departure', value: transfer.departure ?? '' }),
+        ),
+        field(
+          '抵達日期時間（抵達地當地）',
+          el('input', { type: 'datetime-local', name: 'arrival', value: transfer.arrival ?? '' }),
+        ),
+        field('出發車站／機場', textInput('originStation', transfer.originStation ?? '')),
+        field('抵達車站／機場', textInput('destinationStation', transfer.destinationStation ?? '')),
+        field(
+          '價格（選填）',
+          numberInput('priceAmount', transfer.price ? String(transfer.price.amount) : '', {
+            min: '0',
+            step: '0.01',
+            placeholder: '0',
+          }),
+        ),
+        field('價格幣別', textInput('priceCurrency', transfer.price?.currency ?? trip.primaryCurrency, { maxlength: 3 })),
+        field('訂位代號', textInput('bookingRef', transfer.bookingRef ?? '')),
+      ),
+      field('備註', el('textarea', { name: 'notes', rows: 2, value: transfer.notes ?? '' })),
+      el('p', { class: 'field-hint' }, '日期時間依各端當地時間填寫，跨時區由系統換算；可先只填一部分存成草稿。'),
+      errBox,
+      el(
+        'div',
+        { class: 'actions' },
+        el('button', { type: 'submit', class: 'btn btn-primary' }, '儲存'),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost',
+            onclick: () => {
+              state.editingTransferId = null;
+              render();
+            },
+          },
+          '取消',
+        ),
+      ),
+    );
+    return form;
   }
 
   function renderPlaceholder(step: number): HTMLElement {

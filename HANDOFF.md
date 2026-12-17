@@ -1,6 +1,6 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-17｜T1–T4 完成、critic 審查修正完成、T5 完成
+> 更新：2026-12-17｜T1–T6 完成（T5 步驟 1–2、T6 步驟 3）
 
 ## 目前狀態
 
@@ -18,13 +18,18 @@
   - 八步導覽列可任意跳步；狀態（未開始／進行中／有警告／已完成）依 `status.ts` 計算；步驟 7 已接上唯讀檢查結果預覽（可點擊跳步驟）；步驟 3–6、8 為占位頁。
   - 測試：9 個測試檔、115 個測試全通過；`tsc --noEmit`、`vite build` 通過。
 
+- [已做] **T6 城市間交通（步驟 3）**：
+  - `src/ui/transfer.ts`：`buildTransferUpdate`（表單套用、可存草稿、價格驗證）、`isCompleteTransfer`。
+  - `src/ui/searchLinks.ts`：集中式連結模板（Google Flights、Skyscanner、台灣高鐵／台鐵、JR 東日本／西日本、高速巴士、Google 搜尋 fallback）；出發日期時間有效才產生航班連結；全部為 https 外部連結、不帶 API 金鑰。
+  - `app.ts` `renderStep3`／`renderTransferCard`／`renderTransferForm`：節點卡片、草稿／已完成標示、搜尋與訂票連結、完整 Transfer 編輯表單（交通方式、雙端名稱／時區、當地日期時間、班次、價格＋幣別、車站／機場、訂位代號、備註）。
+  - 測試：10 files、124 tests passed。
+
 ## 下一步（依序）
 
-1. **T6 城市間交通（步驟 3）**：Transfer 表單、搜尋連結模板、草稿提示。
-2. **T7 住宿（步驟 4）**：住宿表單、Booking/Agoda 搜尋連結、Overpass 最近車站＋快取＋fallback。
-3. **T8 景點（步驟 5）**：Nominatim 搜尋、Leaflet 地圖、候選池、分群建議、4.6 匯入（貼上文字/CSV/KML/ICS）。
-4. **T9 市區交通（步驟 6）**、**T10 檢查頁完整 UI**、**T11 總覽與輸出**、**T12 手機安裝與離線實測**。
-5. 完成 T5 後建議先跑一次瀏覽器手動煙霧測試（本環境無瀏覽器自動化工具，`app.ts` 僅經型別檢查與 build，未做 DOM 實測）。
+1. **T7 住宿（步驟 4）**：住宿表單、Booking/Agoda 搜尋連結、Overpass 最近車站＋快取＋fallback。
+2. **T8 景點（步驟 5）**：Nominatim 搜尋、Leaflet 地圖、候選池、分群建議、4.6 匯入（貼上文字/CSV/KML/ICS）。
+3. **T9 市區交通（步驟 6）**、**T10 檢查頁完整 UI**、**T11 總覽與輸出**、**T12 手機安裝與離線實測**。
+4. 建議先 `npm run dev` 手動走一遍步驟 1–3（本環境無瀏覽器自動化工具，UI 僅經型別檢查、build 與純函式單元測試）。
 
 ## [待決]
 
@@ -33,6 +38,8 @@
 - T5 的 UI 尚未經真實瀏覽器手動操作驗證（僅型別檢查、build、純函式與狀態運算單元測試）；建議下次開發前先 `npm run dev` 手動走一遍步驟 1–2。
 - 步驟 6 的狀態目前跟隨步驟 5（完成／進行中／未開始），等 T9 有實際欄位後再細化。
 - 匯入 ICS 的「含 GEO 建景點」規則、字串檢索等 UI 細節，留到 T8 再確認。
+- **規格缺口**：單日行程（無段）說可手動新增 Transfer，但 `Transfer.nodeType` 僅 outbound／inter-segment／inbound 且驗證要求 outbound 必須關聯第 1 段、inbound 必須關聯最後一段，因此單日行程目前無法建立合法的手動 Transfer；需規格決定新增 `manual` 節點型別或放寬無段時的關聯限制。
+- Skyscanner 模板以名稱 slug 帶入（中文地名會 URL 編碼），實務上 Skyscanner 需要機場／城市代碼；之後可擴充每段城市代碼欄位或直接在 `searchLinks.ts` 模板調整。
 - 是否補 `README.md`（目前只有 HANDOFF 與規格書）。
 
 ## [限制]
@@ -85,7 +92,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：9 files、115 tests passed（2026-12-17）。
+- [證據] `npx vitest run`：10 files、124 tests passed（2026-12-17，含 T6）。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [限制] 尚無瀏覽器 DOM 實測與手機實機驗證。

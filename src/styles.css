@@ -445,3 +445,55 @@ textarea {
 .badge.sev-info {
   color: var(--info);
 }
+
+.transfer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.transfer-head h3 {
+  margin: 0.25rem 0 0;
+  font-size: 1.05rem;
+}
+
+.tag {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.badge-done {
+  color: var(--ok);
+}
+
+.badge-draft {
+  color: var(--warn);
+}
+
+.detail-list {
+  margin: 0.35rem 0 0.75rem;
+  padding-left: 1.1rem;
+  font-size: 0.9rem;
+}
+
+.link-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.65rem;
+}
+
+.link-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-right: 0.15rem;
+}
+
+a.btn {
+  text-decoration: none;
+}
