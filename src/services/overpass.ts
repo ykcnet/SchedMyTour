@@ -1,15 +1,39 @@
 import { haversineKm, isValidCoord } from '../check/engine';
 import type { Coord } from '../model/types';
 
-/** 主要 Overpass 端點（官方）與備援鏡像；依序嘗試，全部失敗才降級 */
+/**
+ * 全球 Overpass 備援端點（依序嘗試；全部失敗才降級）。
+ * 官方 overpass-api.de 常因容量回 502／406；private.coffee（前 kumi.systems）與 maps.mail.ru 為其他全域鏡像。
+ */
 export const OVERPASS_ENDPOINTS = [
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
   'https://overpass.osm.jp/api/interpreter',
   'https://overpass.openstreetmap.ru/api/interpreter',
 ] as const;
 export const OVERPASS_ENDPOINT = OVERPASS_ENDPOINTS[0];
+
+const OVP_BASE = 'https://ovp.dresel.systems';
+
+/**
+ * 依座標選擇 ovp.dresel.systems（開放、免金鑰、CORS 開放）的區域 Overpass 端點；
+ * 區域資料為 Geofabrik 抽取、通常隔日更新。座標不在涵蓋範圍時回傳空陣列，只用全域端點。
+ */
+export function regionalOverpassEndpoints(coord: Coord): string[] {
+  const { lat, lng } = coord;
+  if (lat >= -10 && lat <= 85 && lng >= 60 && lng <= 180) return [`${OVP_BASE}/api-as/interpreter`];
+  if (lat >= -50 && lat <= 0 && lng >= 100 && lng <= 180) return [`${OVP_BASE}/api-oc/interpreter`];
+  if (lat >= -60 && lat <= 15 && lng >= -85 && lng <= -30) return [`${OVP_BASE}/api-sa/interpreter`];
+  if (lat >= 7 && lat <= 18 && lng >= -92 && lng <= -77) return [`${OVP_BASE}/api-ca/interpreter`];
+  if (lat >= 7 && lat <= 85 && lng >= -170 && lng <= -50) return [`${OVP_BASE}/api-na/interpreter`];
+  if (lat >= -36 && lat <= 38 && lng >= -20 && lng <= 60) return [`${OVP_BASE}/api-af/interpreter`];
+  if (lat >= 34 && lat <= 75 && lng >= -25 && lng <= 65) return [`${OVP_BASE}/api/interpreter`];
+  // 亞洲其餘範圍（例如中亞／中東部分地區）仍可走亞洲抽取
+  if (lat >= -10 && lat <= 85 && lng >= 25 && lng <= 60) return [`${OVP_BASE}/api-as/interpreter`];
+  return [];
+}
 export const OVERPASS_RADIUS_M = 5000;
 export const OVERPASS_TIMEOUT_MS = 15000;
 export const OVERPASS_OVERALL_TIMEOUT_MS = 30000;
@@ -230,8 +254,12 @@ export async function lookupNearestStation(
   }
 
   const fetchFn = options.fetchFn ?? fetch;
+  const defaultEndpoints = [
+    ...regionalOverpassEndpoints(coord),
+    ...OVERPASS_ENDPOINTS,
+  ].filter((endpoint, index, list) => list.indexOf(endpoint) === index);
   const endpoints =
-    options.endpoints ?? (options.endpoint ? [options.endpoint] : [...OVERPASS_ENDPOINTS]);
+    options.endpoints ?? (options.endpoint ? [options.endpoint] : defaultEndpoints);
   const timeoutMs = options.timeoutMs ?? OVERPASS_TIMEOUT_MS;
   const overallDeadline = Date.now() + (options.overallTimeoutMs ?? OVERPASS_OVERALL_TIMEOUT_MS);
   const radiusM = options.radiusM ?? OVERPASS_RADIUS_M;
@@ -241,6 +269,7 @@ export async function lookupNearestStation(
     status: 'unavailable',
     reason: 'error',
   };
+  let sawValidEmpty = false;
 
   for (const endpoint of endpoints) {
     const remaining = overallDeadline - Date.now();
@@ -254,10 +283,19 @@ export async function lookupNearestStation(
       continue;
     }
     const station = findNearestStations(outcome.elements, coord);
-    const result: StationLookupResult = station ? { status: 'found', station } : { status: 'none' };
+    if (station) {
+      const result: StationLookupResult = { status: 'found', station };
+      cache?.set(key, result);
+      return result;
+    }
+    // 合法空結果：可能是真的沒有車站，也可能是區域端點不含此座標；繼續試下一個端點確認
+    sawValidEmpty = true;
+  }
+
+  if (sawValidEmpty) {
+    const result: StationLookupResult = { status: 'none' };
     cache?.set(key, result);
     return result;
   }
-
   return lastFailure;
 }

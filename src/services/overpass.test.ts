@@ -7,6 +7,7 @@ import {
   LocalStorageStationCache,
   lookupNearestStation,
   OVERPASS_ENDPOINTS,
+  regionalOverpassEndpoints,
   stationCacheKey,
   type StationCache,
   type StationLookupResult,
@@ -93,8 +94,76 @@ describe('Overpass 最近車站查詢', () => {
     expect(query).toContain('around:5000,35.6812,139.7671');
     expect(query).toContain('station|halt|subway_entrance');
     expect(query).toContain('out center tags;');
-    expect(OVERPASS_ENDPOINTS[0]).toBe('https://overpass-api.de/api/interpreter');
+    expect(OVERPASS_ENDPOINTS).toContain('https://overpass-api.de/api/interpreter');
+    expect(OVERPASS_ENDPOINTS).toContain('https://maps.mail.ru/osm/tools/overpass/api/interpreter');
+    expect(OVERPASS_ENDPOINTS).toContain('https://overpass.private.coffee/api/interpreter');
     expect(OVERPASS_ENDPOINTS.length).toBeGreaterThan(1);
+  });
+
+  it('regionalOverpassEndpoints 依座標選 ovp 區域端點，不在涵蓋範圍時回傳空陣列', () => {
+    expect(regionalOverpassEndpoints({ lat: 35.6812, lng: 139.7671 })).toEqual([
+      'https://ovp.dresel.systems/api-as/interpreter',
+    ]);
+    expect(regionalOverpassEndpoints({ lat: 25.033, lng: 121.5654 })).toEqual([
+      'https://ovp.dresel.systems/api-as/interpreter',
+    ]);
+    expect(regionalOverpassEndpoints({ lat: 48.8566, lng: 2.3522 })).toEqual([
+      'https://ovp.dresel.systems/api/interpreter',
+    ]);
+    expect(regionalOverpassEndpoints({ lat: 40.7128, lng: -74.006 })).toEqual([
+      'https://ovp.dresel.systems/api-na/interpreter',
+    ]);
+    expect(regionalOverpassEndpoints({ lat: -33.8688, lng: 151.2093 })).toEqual([
+      'https://ovp.dresel.systems/api-oc/interpreter',
+    ]);
+    expect(regionalOverpassEndpoints({ lat: -23.5505, lng: -46.6333 })).toEqual([
+      'https://ovp.dresel.systems/api-sa/interpreter',
+    ]);
+    expect(regionalOverpassEndpoints({ lat: 26.8206, lng: 30.8025 })).toEqual([
+      'https://ovp.dresel.systems/api-af/interpreter',
+    ]);
+    expect(regionalOverpassEndpoints({ lat: 14.6349, lng: -90.5069 })).toEqual([
+      'https://ovp.dresel.systems/api-ca/interpreter',
+    ]);
+    expect(regionalOverpassEndpoints({ lat: -70, lng: -100 })).toEqual([]);
+  });
+
+  it('預設端點順序：先試區域 ovp 端點（東京→api-as），成功即回傳', async () => {
+    const mock = mockFetch(() =>
+      jsonResponse({
+        elements: [{ lat: 35.682, lon: 139.768, tags: { name: '東京站', railway: 'station', station: 'subway' } }],
+      }),
+    );
+    const result = await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn });
+    expect(result.status).toBe('found');
+    expect(mock.calls[0]!.url).toBe('https://ovp.dresel.systems/api-as/interpreter');
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it('區域端點回空結果時繼續試全域端點；全部失敗但區域端點回過合法空結果 → none 並快取', async () => {
+    const mock = mockFetch([
+      () => jsonResponse({ elements: [] }),
+      () =>
+        jsonResponse({
+          elements: [{ lat: 35.682, lon: 139.768, tags: { name: '東京站', railway: 'station' } }],
+        }),
+    ]);
+    const found = await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn });
+    expect(found.status).toBe('found');
+    expect(mock.calls[0]!.url).toBe('https://ovp.dresel.systems/api-as/interpreter');
+    expect(mock.calls[1]!.url).toBe(OVERPASS_ENDPOINTS[0]);
+
+    const cache = new MapCache();
+    const allFailAfterEmpty = mockFetch([
+      () => jsonResponse({ elements: [] }),
+      () => new Response('capacity', { status: 502 }),
+    ]);
+    const none = await lookupNearestStation(HOTEL, {
+      fetchFn: allFailAfterEmpty.fetchFn,
+      cache,
+    });
+    expect(none).toEqual({ status: 'none' });
+    expect(cache.get(stationCacheKey(HOTEL))).toEqual({ status: 'none' });
   });
 
   it('站點分類：subway_entrance 與 station=subway 為捷運；station/halt 其餘為火車', () => {
@@ -152,13 +221,14 @@ describe('Overpass 最近車站查詢', () => {
     expect(mock.calls).toHaveLength(1);
   });
 
-  it('周邊沒有任何車站（合法空 elements）→ none 並快取', async () => {
+  it('周邊沒有任何車站（合法空 elements）→ 確認過端點後回 none 並快取', async () => {
     const mock = mockFetch(() => jsonResponse({ elements: [] }));
     const cache = new MapCache();
-    const result = await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, endpoints: ENDPOINTS, cache });
+    const single = [ENDPOINTS[0]!];
+    const result = await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, endpoints: single, cache });
     expect(result).toEqual({ status: 'none' });
     expect(cache.get(stationCacheKey(HOTEL))).toEqual({ status: 'none' });
-    await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, endpoints: ENDPOINTS, cache });
+    await lookupNearestStation(HOTEL, { fetchFn: mock.fetchFn, endpoints: single, cache });
     expect(mock.calls).toHaveLength(1);
   });
 

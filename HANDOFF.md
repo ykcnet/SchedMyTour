@@ -103,7 +103,8 @@
   - `src/services/overpass.ts` 改寫：單一查詢 `buildStationQuery` 取得站點與地鐵出入口再由客戶端分類（捷運優先、最近者）；`lookupNearestStation` 依序嘗試 `OVERPASS_ENDPOINTS` 五個端點（單一端點 timeout 15 秒、合計上限 30 秒），429／502／503／504 → rate-limited、非 JSON 或格式錯誤 → error、逾時 → timeout、網路錯誤 → network，失敗換下一個端點，全部失敗才回 unavailable；found／none 才快取。
   - UI 訊息：rate-limited 顯示「伺服器忙碌或限流」；仍可在住宿編輯手動輸入車站名稱與距離。
   - 測試：`src/services/overpass.test.ts` 改寫（含 502→HTML 錯誤頁→下一端點成功、全部失敗不快取、捷運優先、way center、快取等）；24 files、243 tests passed。
-  - 限制：撰寫時公開 Overpass 端點普遍異常，無法在真實網路端到端驗證「查到車站」；程式以模擬回應覆蓋所有分支，待公開服務恢復後可再實測。
+  - **進一步改善可靠性**：加入 `ovp.dresel.systems` 區域 Overpass（免金鑰、CORS 開放、Geofabrik 抽取隔日更新）依座標優先使用（亞洲 `api-as`／歐洲 `api`／北美 `api-na`／中美 `api-ca`／南美 `api-sa`／非洲 `api-af`／大洋洲 `api-oc`）；全域備援順序改為 `maps.mail.ru` → `private.coffee` → `overpass-api.de` → `kumi` → `osm.jp` → `openstreetmap.ru`。端點回合法空結果不立即定案，會續試其他端點，全部無法取得才降級。
+  - 實測（headless Chrome，2026-12-17）：`ovp.dresel.systems/api-as` 200、1064 elements、資料基準 2026-12-16；`private.coffee` 200、1042 elements（資料較舊 2026-07-28）；`maps.mail.ru` 時好時壞（200／504）；官方 `overpass-api.de` 406／502／逾時。東京車站附近用亞洲區域端點可即時查到車站。
 
 ## 下一步（使用者操作）
 
@@ -181,7 +182,7 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：24 files、243 tests passed（2026-12-17，含 Overpass 多端點 fallback 測試）。
+- [證據] `npx vitest run`：24 files、246 tests passed（2026-12-17，含 Overpass 區域端點優先與 fallback 測試）。
 - [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
