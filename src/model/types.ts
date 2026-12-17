@@ -1,0 +1,153 @@
+/** 當地日期 `YYYY-MM-DD`（不含時區） */
+export type LocalDate = string;
+/** 當地日期時間 `YYYY-MM-DDTHH:mm`（不含時區後綴） */
+export type LocalDateTime = string;
+/** 當地時間 `HH:mm`（24 小時制） */
+export type LocalTime = string;
+
+export interface Coord {
+  lat: number;
+  lng: number;
+}
+
+export interface Money {
+  amount: number;
+  currency: string;
+}
+
+export type TransferMode = 'plane' | 'hsr' | 'train' | 'bus' | 'other';
+export type DayTripMode = 'hsr' | 'train' | 'bus' | 'drive' | 'other';
+export type NodeType = 'outbound' | 'inter-segment' | 'inbound';
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export type DayHours =
+  | { closed: true }
+  | { closed?: false; intervals: Array<{ open: LocalTime; close: LocalTime }> };
+
+/** 每日開放資訊；缺少某星期 key 代表該日營業資訊未知 */
+export type OpeningHours = Partial<Record<Weekday, DayHours>>;
+
+export interface Origin {
+  name: string;
+  coord?: Coord | null;
+  timezone: string;
+}
+
+export type LodgingPricing =
+  | { mode: 'perNight'; amount: number; currency: string }
+  | { mode: 'total'; amount: number; currency: string };
+
+export interface Lodging {
+  id: string;
+  name: string;
+  coord: Coord;
+  checkIn: LocalDate;
+  checkOut: LocalDate;
+  address?: string;
+  phone?: string;
+  pricing?: LodgingPricing | null;
+  confirmationCode?: string;
+  notes?: string;
+}
+
+export interface Place {
+  id: string;
+  segmentId: string;
+  name: string;
+  coord: Coord;
+  /** 分配到的日期；未分配為 null */
+  assignedDate: LocalDate | null;
+  /** 同一天內順序，從 1 起；未分配為 null */
+  order: number | null;
+  /** 預計停留時間（分鐘）；無預設值 */
+  stayMinutes?: number | null;
+  openingHours?: OpeningHours | null;
+  lastEntry?: LocalTime | null;
+  /** 門票每人單價 */
+  ticketPrice?: Money | null;
+  notes?: string;
+  mustVisit?: boolean;
+  tags?: string[];
+  /** 前往下一個景點的實填交通時間（分鐘） */
+  actualTravelToNextMinutes?: number | null;
+}
+
+export interface DayTrip {
+  id: string;
+  segmentId: string;
+  date: LocalDate;
+  mode: DayTripMode;
+  centerName: string;
+  centerCoord: Coord;
+  radiusKm: number;
+  roundTripMinutes?: number | null;
+  notes?: string;
+}
+
+export interface Segment {
+  id: string;
+  destinationName: string;
+  startDate: LocalDate;
+  endDate: LocalDate;
+  timezone: string;
+  lodgingBudgetPerNight?: Money | null;
+  placeRadiusKm: number;
+  lodging: Lodging | null;
+  places: Place[];
+  dayTrips: DayTrip[];
+}
+
+export interface Transfer {
+  id: string;
+  nodeType: NodeType;
+  fromSegmentId: string | null;
+  toSegmentId: string | null;
+  mode: TransferMode | null;
+  originName: string;
+  originTimezone: string;
+  destinationName: string;
+  destinationTimezone: string;
+  departure: LocalDateTime | null;
+  arrival: LocalDateTime | null;
+  serviceNumber?: string;
+  price?: Money | null;
+  bookingRef?: string;
+  originStation?: string;
+  destinationStation?: string;
+  notes?: string;
+}
+
+export interface Trip {
+  id: string;
+  updatedAt: string;
+  name: string;
+  origin: Origin;
+  startDate: LocalDate;
+  endDate: LocalDate;
+  travelers: number;
+  primaryCurrency: string;
+  exchangeRates: Record<string, number>;
+  totalBudget?: number | null;
+  dailyMaxMinutes?: number;
+  dayStartTime?: LocalTime;
+  segments: Segment[];
+  transfers: Transfer[];
+}
+
+export interface ExportFile {
+  schemaVersion: string;
+  exportedAt: string;
+  trips: Trip[];
+}
+
+export interface CheckResult {
+  code: 'C1' | 'C2' | 'C3' | 'C4' | 'C5' | 'C6' | 'R1' | 'R2';
+  severity: 'error' | 'warning' | 'info';
+  message: string;
+  /** 點擊結果時跳轉的步驟（2–7） */
+  step: number;
+  segmentId?: string;
+  placeId?: string;
+  transferId?: string;
+  date?: LocalDate;
+}
