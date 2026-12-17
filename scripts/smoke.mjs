@@ -272,6 +272,21 @@ try {
   await page.locator('.trip-card').filter({ hasText: '東京五日' }).waitFor();
   await context.setOffline(false);
 
+  log('Web Share Target：分享內容進匯入流程');
+  const sharedUrl =
+    'https://www.google.com/maps/place/%E6%B7%BA%E8%8D%89%E5%AF%BA/@35.7148,139.7967,17z';
+  await page.goto(
+    `${baseUrl}?title=Share&text=${encodeURIComponent('分享測試')}&url=${encodeURIComponent(sharedUrl)}`,
+    { waitUntil: 'load' },
+  );
+  await page.waitForSelector('.share-card');
+  if (page.url().includes('?')) throw new Error('分享查詢參數未從網址清除');
+  await page.locator('.share-card').getByRole('button', { name: '匯入到「東京五日」' }).click();
+  await page.waitForSelector('h2:has-text("步驟 5：景點")');
+  await page.waitForSelector('.import-panel:has-text("可匯入 1 個景點")');
+  const shareDraft = await page.locator('.import-panel textarea[name="pasteText"]').inputValue();
+  if (!shareDraft.includes('分享測試')) throw new Error('分享文字未預填到匯入面板');
+
   if (errors.length > 0) {
     throw new Error(`頁面出現錯誤：\n${errors.join('\n')}`);
   }

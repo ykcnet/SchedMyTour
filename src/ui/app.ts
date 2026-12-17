@@ -81,6 +81,7 @@ import {
   type PlaceFormInput,
 } from './places';
 import { buildSearchLinks, type SearchLink } from './searchLinks';
+import { sharedTextFromParams } from './shareTarget';
 import {
   buildSkeletonUpdate,
   describeSummary,
@@ -192,6 +193,10 @@ interface AppState {
   checkFilter: 'all' | 'error' | 'warning' | 'info';
   importPending: ImportPending | null;
   importErrors: string[];
+  /** Web Share Target 收到、尚未匯入的文字 */
+  sharedText: string | null;
+  /** 步驟 5 匯入面板 textarea 預填文字 */
+  importDraftText: string;
 }
 
 function errorMessage(error: unknown): string {
@@ -226,6 +231,11 @@ function uniqueCopyName(base: string, trips: Trip[]): string {
 }
 
 export async function mountApp(root: HTMLElement, store: TripStore): Promise<void> {
+  const initialSharedText = sharedTextFromParams(window.location.search);
+  if (initialSharedText !== '') {
+    // 讀完即從網址移除分享參數，重新整理不會重複觸發
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
+  }
   const state: AppState = {
     trips: [],
     activeTripId: null,
@@ -246,6 +256,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     checkFilter: 'all',
     importPending: null,
     importErrors: [],
+    sharedText: initialSharedText !== '' ? initialSharedText : null,
+    importDraftText: '',
   };
 
   let activeMaps: L.Map[] = [];
@@ -289,6 +301,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     state.editingPlaceId = null;
     state.importSegmentId = null;
     state.importPreview = null;
+    state.importDraftText = '';
+    importParseSeq++;
     state.placeSearch = null;
     state.dayTripForm = null;
   }
@@ -386,6 +400,56 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el('p', { class: 'lede' }, '所有資料只存在這台裝置的瀏覽器；請定期匯出 JSON 備份。'),
       ),
     );
+
+    if (state.sharedText) {
+      const shared = state.sharedText;
+      sections.push(
+        el(
+          'section',
+          { class: 'card share-card' },
+          el('h2', {}, '收到分享的內容'),
+          el(
+            'p',
+            { class: 'meta' },
+            '從其他 App 分享進來的文字或連結。選擇要匯入的行程，會進入該行程步驟 5 的「匯入景點」並自動解析（預設第一段，可在步驟 5 取消後改選其他段）。',
+          ),
+          el('pre', { class: 'share-text' }, shared),
+          state.trips.length === 0
+            ? el('p', { class: 'meta' }, '目前沒有行程，請先新增行程並建立段後再匯入。')
+            : el(
+                'div',
+                { class: 'actions' },
+                ...state.trips.map((trip) =>
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'btn btn-sm',
+                      onclick: () => handleSharedImport(trip.id),
+                    },
+                    `匯入到「${trip.name}」`,
+                  ),
+                ),
+              ),
+          el(
+            'div',
+            { class: 'actions' },
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-ghost btn-sm',
+                onclick: () => {
+                  state.sharedText = null;
+                  render();
+                },
+              },
+              '忽略',
+            ),
+          ),
+        ),
+      );
+    }
 
     sections.push(
       el(
@@ -602,6 +666,49 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ),
     );
     return form;
+  }
+
+  function handleSharedImport(tripId: string): void {
+    const trip = state.trips.find((t) => t.id === tripId);
+    const shared = state.sharedText;
+    if (!trip || !shared) return;
+    state.sharedText = null;
+    if (trip.segments.length === 0) {
+      if (trip.startDate === trip.endDate) {
+        state.activeTripId = trip.id;
+        state.step = 3;
+        state.error = null;
+        state.notice = '此行程為單日行程，沒有段；分享的內容無法自動帶入匯入面板，請至步驟 5 所屬流程或改用多日行程。';
+        render();
+        return;
+      }
+      state.activeTripId = trip.id;
+      state.step = 2;
+      state.error = null;
+      state.notice = '此行程尚無段，請先建立段；之後可到步驟 5 用「匯入景點」貼上分享內容。';
+      render();
+      return;
+    }
+
+    const segment = trip.segments[0]!;
+    state.activeTripId = trip.id;
+    state.step = 5;
+    state.editingTransferId = null;
+    state.editingLodgingSegmentId = null;
+    resetPlaceUi();
+    state.importSegmentId = segment.id;
+    state.importDraftText = shared;
+    clearMessages();
+    render();
+
+    const seq = ++importParseSeq;
+    void (async () => {
+      const parsed = await parsePastedTextResolvingShortLinks(shared, {
+        resolveShortLink: (url) => resolveMapsShortLink(url),
+      });
+      if (seq !== importParseSeq || state.importSegmentId !== segment.id) return;
+      setImportPreview(segment.id, parsed);
+    })();
   }
 
   function openTrip(id: string): void {
@@ -1675,6 +1782,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       return;
     }
     const seq = ++importParseSeq;
+    state.importDraftText = text;
     state.importPreview = null;
     void (async () => {
       const parsed = await parsePastedTextResolvingShortLinks(text, {
@@ -1693,6 +1801,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     try {
       const { trip: updated, added } = addImportedPlaces(trip, segmentId, preview.places);
       state.importPreview = null;
+      state.importDraftText = '';
       state.importSegmentId = null;
       await saveTripUpdate(updated, `已新增 ${added} 個景點到候選池`);
     } catch (error) {
@@ -1776,6 +1885,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const textarea = el('textarea', {
       name: 'pasteText',
       rows: 4,
+      value: state.importDraftText,
       placeholder: '貼上 Google Maps 連結、座標（35.6895, 139.6917）或每行「名稱 緯度, 經度」',
     });
     const box = el(
@@ -1854,6 +1964,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               onclick: () => {
                 importParseSeq++;
                 state.importPreview = null;
+                state.importDraftText = '';
                 state.importSegmentId = null;
                 render();
               },
@@ -1920,8 +2031,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             type: 'button',
             class: 'btn btn-sm',
             onclick: () => {
+              importParseSeq++;
               state.importSegmentId = segment.id;
               state.importPreview = null;
+              state.importDraftText = '';
               state.addingPlaceSegmentId = null;
               state.editingPlaceId = null;
               clearMessages();

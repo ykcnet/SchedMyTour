@@ -91,6 +91,13 @@
   - `importPlaces.ts` 支援 URL 編碼座標（`%2C`）於 `q=`／`@` 連結；補測試。
   - 測試：23 files、238 tests passed；smoke 通過。
 
+- [已做] **Web Share Target（Android 加分項，規格 4.6）**：
+  - `public/manifest.webmanifest` 新增 `share_target`：`action: "./"`、`method: "GET"`、`params` 為 `title`／`text`／`url`。
+  - `src/ui/shareTarget.ts`：`sharedTextFromParams`（text 與 url 合併、url 已含於 text 時不重複、只有 title 時用 title）；`src/ui/shareTarget.test.ts` 4 個測試。
+  - `src/ui/app.ts`：啟動時讀取分享查詢參數並以 `history.replaceState` 清除網址；行程列表顯示「收到分享的內容」卡片，選擇行程後進入步驟 5 第一段的匯入面板，`textarea` 預填分享文字（`importDraftText`）並自動非同步解析（短連結展開、request token 防競態），可確認匯入或取消；行程尚無段時導到步驟 2 並提示；單日行程導到步驟 3 並提示。
+  - `scripts/smoke.mjs` 新增分享匯入流程（直接開啟帶 share 參數的網址 → 分享卡片 → 匯入到「東京五日」→ 步驟 5 匯入面板預覽 1 個景點、文字已預填、網址參數已清除）。
+  - 測試：24 files、242 tests passed；smoke 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub 倉庫已改名為 `SchedMyTour`（`https://github.com/ykcnet/SchedMyTour`），本機 remote 與文件同步更新；GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（舊網址 `ShedMyTour` 仍回應 200）；線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
@@ -167,11 +174,11 @@ npm run dev       # 本機開發
 
 ## 驗證紀錄
 
-- [證據] `npx vitest run`：23 files、238 tests passed（2026-12-17，含 critic 修正）。
+- [證據] `npx vitest run`：24 files、242 tests passed（2026-12-17，含 Web Share Target）。
 - [證據] `npm run smoke`（2026-12-17，含 mock Nominatim 搜尋帶入住宿）：通過。
 - [證據] `npx tsc --noEmit`：通過。
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [證據] `npm run smoke`：2026-12-17 通過（headless Chrome，`/SchedMyTour/` 子路徑，含離線重載與 ICS／Markdown 下載）。
 - [證據] 線上部署檢查（2026-12-17）：`https://ykcnet.github.io/SchedMyTour/` HTTP 200；manifest／sw／icons HTTP 200；headless Chrome 線上載入、SW 接管、離線重載、0 console error。
 - [證據] Android 實機檢查（2026-12-17，adb + CDP）：`https://ykcnet.github.io/ShedMyTour/`（改名前的網址，改名後新網址已驗證 HTTP 200）在 Chrome 159 載入；SW controller=true；installabilityErrors 為空；離線重新載入顯示「我的行程」；手機上可新增行程進入步驟 2、刪除後無殘留；page error 0。
-- [限制] 尚未實際按下 Chrome 安裝提示／iPhone Safari 加入主畫面、未在手機上走過地圖與圖磚離線快取、未將 ICS 匯入手機行事曆。
+- [限制] 尚未實際按下 Chrome 安裝提示／iPhone Safari 加入主畫面、未在手機上走過地圖與圖磚離線快取、未將 ICS 匯入手機行事曆；Web Share Target 只以帶查詢參數的網址在桌面 smoke 驗證，尚未在 Android 安裝後的系統分享選單實測。

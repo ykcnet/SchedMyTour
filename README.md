@@ -8,7 +8,7 @@
 2. **骨架與預算**：出發地與時區、總日期區間、同行人數、幣別與匯率表、預算上限、每日活動上限與起始時間；切段（連續半開區間）、破壞性變更前確認、自動同步城市間交通節點。
 3. **城市間交通**：去程／段間／回程統一表單，可存草稿；Google Flights／Skyscanner 與區域訂票連結模板。
 4. **住宿**：每段一筆住宿、每晚單價或總價、手動車站資訊；Trip.com（優先）、Booking.com、Agoda、Google 住宿搜尋連結；Overpass 最近車站查詢（5 km、15 秒逾時、fallback 火車站、座標快取、限流降級）。
-5. **景點**：候選池、Nominatim 搜尋（間隔 ≥ 1.1 秒、快取）、Leaflet 地圖、結構化開放時間、分群建議分配、每日上移／下移、當日往返日、貼上文字／Google Maps 連結／KML／CSV／ICS 匯入。
+5. **景點**：候選池、Nominatim 搜尋（間隔 ≥ 1.1 秒、快取）、Leaflet 地圖、結構化開放時間、分群建議分配、每日上移／下移、當日往返日（可編輯）、貼上文字／Google Maps 連結（含短連結嘗試展開）／KML／CSV／ICS 匯入；Android 已安裝 PWA 支援 Web Share Target 分享匯入（實驗性，需實機驗證系統分享選單）。
 6. **市區交通**：直線距離粗估（步行 4 km/h；> 1.2 km 大眾運輸 20 km/h + 候車 10 分鐘）、Google Maps 大眾運輸路線連結、實際搭乘時間回填（C4／C6 優先採用）。
 7. **檢查**：C1–C6 自動檢查與 R1–R2 人工提醒，依嚴重度分組／篩選，點擊結果跳步驟並開啟對應編輯欄位。
 8. **總覽與輸出**：離線每日行程檢視、ICS 行事曆檔（含 30 分鐘提醒）、Markdown 行程檔、列印／存成 PDF。
@@ -54,7 +54,7 @@ GitHub 倉庫為 `https://github.com/ykcnet/SchedMyTour`（public）。首次部
 
 ## 已知限制
 
-- 手機實機（Android Chrome／iPhone Safari）安裝與離線尚未實測；煙霧測試只在桌面 headless Chrome/Edge 跑過。
+- 手機實機（Android Chrome／iPhone Safari）安裝與離線尚未實測；煙霧測試只在桌面 headless Chrome/Edge 跑過。Web Share Target 的系統分享選單尚未在 Android 實機驗證。
 - 外部連結（Trip.com、Booking.com、Agoda、Skyscanner、Google Flights／Hotels／Maps、各地訂票網站）的查詢參數已依 2026-12-17 實際 HTTP 請求校正；這些網站參數可能改動，且 Agoda 以地名查詢時仍需在網站上按一次搜尋。Google Maps 短連結（maps.app.goo.gl）無法離線解析。
 - 住宿與當日往返中心點可用 OSM（Nominatim）搜尋帶入座標與名稱／地址（需網路）；當日往返設定可新增／編輯（日期固定）／移除；景點未提供拖曳排序（以按鈕操作）。
 - 單日行程（無段）可在步驟 3 以「新增手動交通」新增 `manual` 城市間交通（見規格 D24）；Google Maps 短連結會嘗試線上展開，若被瀏覽器跨來源限制擋住請改貼完整連結。

@@ -531,6 +531,19 @@ a.btn {
   margin-bottom: 0.25rem;
 }
 
+.share-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.88rem;
+}
+
 .coord-search-field {
   margin-bottom: 0.5rem;
 }
