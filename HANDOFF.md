@@ -68,8 +68,9 @@
 ## 下一步（使用者操作）
 
 1. 部署已完成：GitHub Pages 來源已設為 GitHub Actions，workflow run `49970465031` 成功，網站 `https://ykcnet.github.io/ShedMyTour/` 線上檢查通過（manifest／sw／icons HTTP 200、線上載入、Service Worker 接管、離線重載、0 console error）。
-2. 仍待手機實機：用 Android Chrome／iPhone Safari 安裝 PWA、離線開啟、已瀏覽圖磚離線查看，以及把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
-3. 可選改進：把 Nominatim client 接到住宿與當日往返中心點座標欄位；當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
+2. Android 實機（23078PND5G／Android 16／Chrome 159.0.8154.81，透過 adb + CDP）已確認：線上載入、manifest 相對路徑、Service Worker 接管、`Page.getInstallabilityErrors` 為空（可安裝）、離線重新載入正常、手機上新增行程並進入步驟 2、刪除測試行程後殘留 0、page error 0（測試行程已清除）。
+3. 仍待手動確認：實際從 Chrome 選單「安裝應用程式／加到主畫面」、iPhone Safari 加入主畫面、已瀏覽 OSM 圖磚的離線查看（手機上未實際走過地圖步驟）、把匯出的 ICS 匯入手機行事曆確認時區與鬧鐘。
+4. 可選改進：把 Nominatim client 接到住宿與當日往返中心點座標欄位；當日往返編輯；Google Maps 短連結解析；單日行程 Transfer 規格補定義。
 
 ## [待決]
 
@@ -145,4 +146,5 @@ npm run dev       # 本機開發
 - [證據] `npm run build`：通過，`dist/` 產出相對路徑資產（`./assets/...`）與 PWA 檔（含 icons）。
 - [證據] `npm run smoke`：2026-12-17 通過（headless Chrome，`/SchedMyTour/` 子路徑，含離線重載與 ICS／Markdown 下載）。
 - [證據] 線上部署檢查（2026-12-17）：`https://ykcnet.github.io/ShedMyTour/` HTTP 200；manifest／sw／icons HTTP 200；headless Chrome 線上載入、SW 接管、離線重載、0 console error。
-- [限制] 手機實機（Android Chrome／iPhone Safari）安裝、離線、ICS 匯入行事曆尚未實測。
+- [證據] Android 實機檢查（2026-12-17，adb + CDP）：`https://ykcnet.github.io/ShedMyTour/` 在 Chrome 159 載入；SW controller=true；installabilityErrors 為空；離線重新載入顯示「我的行程」；手機上可新增行程進入步驟 2、刪除後無殘留；page error 0。
+- [限制] 尚未實際按下 Chrome 安裝提示／iPhone Safari 加入主畫面、未在手機上走過地圖與圖磚離線快取、未將 ICS 匯入手機行事曆。
