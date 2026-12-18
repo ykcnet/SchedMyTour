@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
-> 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示已提交並部署（`8f0ea5c`，workflow `50216710407`）；版本序顯示（v0.2.0）本地未提交。
-> 最新提交（遠端）：`8f0ea5c`（部署成功，workflow `50216710407`）；網站：https://ykcnet.github.io/SchedMyTour/
+> 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
+> 最新功能提交：`76c1167`（版本序顯示 v0.2.0、版本序 30，部署成功，workflow `50218453864`；版本序隨每次提交自動 +1）；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -136,7 +136,7 @@
   - README／`SchedMyTour-spec-Gemini.md`（C7／C8 規則與 D10、D25）已更新。
   - 測試：27 files、290 tests passed；`tsc`、`build`、`smoke` 通過。
 
-- [已做] **版本序顯示（2026-12-18，未 commit）**：
+- [已做] **版本序顯示（2026-12-18，已部署）**：
   - `vite.config.ts`：build 時注入 `__APP_VERSION__`（`package.json` version）、`__APP_BUILD_SEQ__`（`git rev-list --count HEAD`，無 git 時 0）、`__APP_COMMIT__`（短碼）；`src/node-builtins.d.ts` 補 Node 模組宣告（未安裝 `@types/node`）。
   - `src/version.ts`：`APP_VERSION_INFO`、`formatVersionShort`（頂欄，如 `v0.2.0 #30`）、`formatVersionFull`（頁尾，如 `SchedMyTour v0.2.0・版本序 30・commit <短碼>`）；`src/version.test.ts` 5 tests。
   - `src/ui/app.ts`／`src/styles.css`：頂欄品牌旁顯示精簡版本（title 為完整資訊）；所有頁面頁尾顯示完整版本；版本文字全走 textContent。
@@ -146,7 +146,7 @@
 
 ## 下一步（使用者操作）
 
-1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；最新提交 `8f0ea5c` 部署成功（workflow `50216710407`）；版本序顯示變更尚未 commit／部署。
+1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；最新功能提交 `76c1167`（v0.2.0・版本序 30）部署成功（workflow `50218453864`）；其後僅文件提交會使版本序自動再 +1。
 2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、0 page error。
 3. 仍建議手機手動確認：Chrome 選單實際「安裝應用程式／加到主畫面」、從 Google Maps 按分享選 SchedMyTour（Web Share Target 系統分享選單）、走過地圖後斷網看已快取圖磚、匯出 ICS 匯入手機行事曆確認時區與鬧鐘。
 
@@ -202,7 +202,7 @@ M:\dev\projects\schedmytour
 
 - [證據] `npx vitest run`：28 files、295 tests passed（含 `route.test.ts` 18 tests、`version.test.ts` 5 tests）。
 - [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、ICS/Markdown 下載）。
-- [證據] GitHub Actions：`8f0ea5c` workflow `50216710407` success；`https://ykcnet.github.io/SchedMyTour/` 線上檢查通過（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
+- [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
 
 ## 指令（先 `. M:\dev\tools\env.ps1`）
 
