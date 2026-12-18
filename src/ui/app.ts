@@ -1,6 +1,7 @@
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { runChecks, isValidCoord } from '../check/engine';
+import { buildAiPreviewInfo } from '../check/route';
 import { addDays, formatMinutes, isValidLocalDate, scheduleDates } from '../model/dates';
 import {
   browserTimeZone,
@@ -54,10 +55,17 @@ import {
   applyAiItineraryImport,
   parseAiItineraryMarkdown,
   planAiDays,
-  type ParsedAiItinerary,
-  type PlannedAiDay,
   type ResolvedAiDay,
 } from './aiItinerary';
+import {
+  createDraftStore,
+  draftPreviewStats,
+  isPreviewDraft,
+  restoreAiImport,
+  type AiGeoResult,
+  type AiImportDraftStore,
+  type AiImportState,
+} from './aiImportDraft';
 import { planCheckNavigation } from './checkNav';
 import {
   applyDayTripSearchPick,
@@ -175,6 +183,18 @@ function getNominatimClient(): ReturnType<typeof createNominatimClient> {
   return nominatimClientInstance;
 }
 
+let aiDraftStoreInstance: AiImportDraftStore | null | undefined;
+
+function getAiDraftStore(): AiImportDraftStore | null {
+  if (aiDraftStoreInstance !== undefined) return aiDraftStoreInstance;
+  try {
+    aiDraftStoreInstance = typeof localStorage === 'undefined' ? null : createDraftStore(localStorage);
+  } catch {
+    aiDraftStoreInstance = null;
+  }
+  return aiDraftStoreInstance;
+}
+
 interface ImportPending {
   incoming: Trip[];
   conflicts: ImportConflict[];
@@ -185,19 +205,6 @@ interface PlaceSearchState {
   query: string;
   loading: boolean;
   results: NominatimResult[];
-  error: string | null;
-}
-
-type AiGeoResult =
-  | { status: 'ok'; coord: Coord; displayName: string }
-  | { status: 'failed'; reason: string };
-
-interface AiImportState {
-  phase: 'input' | 'geocoding' | 'preview';
-  parsed: ParsedAiItinerary | null;
-  planned: PlannedAiDay[] | null;
-  results: Record<string, AiGeoResult>;
-  progress: { done: number; total: number };
   error: string | null;
 }
 
@@ -780,6 +787,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         state.activeTripId = null;
         state.step = 1;
       }
+      getAiDraftStore()?.clear(trip.id);
       state.error = null;
       state.notice = `已刪除行程「${trip.name}」`;
       render();
@@ -820,9 +828,21 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
   async function finishImport(incoming: Trip[], resolution: ImportResolution): Promise<void> {
     try {
-      const merged = applyImport(state.trips, incoming, resolution);
+      const oldTrips = state.trips;
+      const merged = applyImport(oldTrips, incoming, resolution);
       await syncStore(merged);
       state.trips = merged;
+      if (resolution === 'overwrite') {
+        // 覆蓋後清掉對應行程的 AI 匯入草稿，避免殘留：incoming 的 id + 被移除舊行程的 id
+        const draftStore = getAiDraftStore();
+        if (draftStore) {
+          const mergedIds = new Set(merged.map((t) => t.id));
+          for (const trip of incoming) draftStore.clear(trip.id);
+          for (const old of oldTrips) {
+            if (!mergedIds.has(old.id)) draftStore.clear(old.id);
+          }
+        }
+      }
       state.importPending = null;
       state.importErrors = [];
       state.error = null;
@@ -1971,6 +1991,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       render();
       return;
     }
+    getAiDraftStore()?.saveInput(trip.id, text);
     const parsed = parseAiItineraryMarkdown(text);
     if (parsed.days.length === 0) {
       state.aiImport = {
@@ -1987,7 +2008,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const planned = planAiDays(trip, parsed.days);
     const uniqueNames = new Set<string>();
     for (const day of planned) {
-      if (!day.segmentId) continue;
+      // 段外的日期也一併查座標：草稿還原時若使用者把段延長，這些景點可沿用已查結果直接匯入
       for (const place of day.places) {
         if (place.name.trim() !== '') uniqueNames.add(place.name);
       }
@@ -2036,6 +2057,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         render();
       }
       if (seq !== aiImportSeq) return;
+      getAiDraftStore()?.saveParsed(trip.id, text, parsed, { ...results });
       state.aiImport = {
         phase: 'preview',
         parsed,
@@ -2048,11 +2070,9 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     })();
   }
 
-  async function handleAiApply(): Promise<void> {
-    const ai = state.aiImport;
-    const trip = currentTrip();
-    if (!ai || ai.phase !== 'preview' || !ai.planned || !trip) return;
-    const resolvedDays: ResolvedAiDay[] = ai.planned.map((day) => ({
+  /** 把 AI 預覽的 planned + results 轉成可套用的 ResolvedAiDay（座標 ok 才 ready） */
+  function buildResolvedDays(ai: AiImportState): ResolvedAiDay[] {
+    return (ai.planned ?? []).map((day) => ({
       ...day,
       resolvedPlaces: day.places.map((place) => {
         const result = ai.results[place.name];
@@ -2060,6 +2080,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         return { ...place, coord: ok ? result.coord : null, status: ok ? 'ready' : 'no-coord' };
       }),
     }));
+  }
+
+  async function handleAiApply(): Promise<void> {
+    const ai = state.aiImport;
+    const trip = currentTrip();
+    if (!ai || ai.phase !== 'preview' || !ai.planned || !trip) return;
+    const resolvedDays = buildResolvedDays(ai);
     const { trip: updated, added, skipped } = applyAiItineraryImport(trip, resolvedDays);
     if (added === 0) {
       state.aiImport = { ...ai, error: '沒有可匯入的景點（日期不在任何段內或查無座標）' };
@@ -2077,10 +2104,18 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
     aiImportSeq++;
     state.aiImport = null;
-    await saveTripUpdate(
-      updated,
-      `已從 AI 行程匯入 ${added} 個景點${skipped > 0 ? `（略過 ${skipped} 個）` : ''}`,
-    );
+    const notice = `已從 AI 行程匯入 ${added} 個景點${skipped > 0 ? `（略過 ${skipped} 個）` : ''}`;
+    try {
+      await store.saveTrip(updated);
+      state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
+      state.error = null;
+      state.notice = notice;
+      getAiDraftStore()?.clear(trip.id);
+      render();
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
   }
 
   function renderAiImportPanel(trip: Trip): HTMLElement {
@@ -2091,7 +2126,16 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     if (ai.phase === 'input') {
       const template =
         '## 2026-04-01（三）東京\n1. 淺草寺（停留 90 分，必去）\n2. 東京晴空塔（停留 60 分）\n  - 備註：晚上看夜景';
-      const textarea = el('textarea', { name: 'aiMdText', rows: 8, placeholder: template });
+      const textarea = el('textarea', {
+        name: 'aiMdText',
+        rows: 8,
+        placeholder: template,
+        value: getAiDraftStore()?.get(trip.id)?.rawText ?? '',
+        oninput: (ev) => {
+          // 輸入即存草稿（不逐字 render）；空白輸入由 saveInput 依規則清除
+          getAiDraftStore()?.saveInput(trip.id, (ev.target as HTMLTextAreaElement).value);
+        },
+      });
       const fileInput = el('input', {
         type: 'file',
         accept: '.md,.markdown,.txt,text/markdown,text/plain',
@@ -2104,7 +2148,9 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           void (async () => {
             try {
               textarea.value = await file.text();
+              getAiDraftStore()?.saveInput(trip.id, textarea.value);
             } catch (error) {
+              if (state.aiImport !== ai) return; // 已取消或切換行程，不再回寫舊閉包
               state.aiImport = { ...ai, error: errorMessage(error) };
               render();
             }
@@ -2181,6 +2227,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
 
     const planned = ai.planned ?? [];
+    // 模擬匯入後計算合理性與座標異常，只顯示與本次匯入日期／景點相關的結果（不寫入行程）
+    const previewInfo = buildAiPreviewInfo(trip, buildResolvedDays(ai));
     let readyCount = 0;
     let skippedCount = 0;
     const dayNodes: HTMLElement[] = [];
@@ -2204,6 +2252,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         const list = el('ol', { class: 'detail-list' });
         for (const place of day.places) {
           const result = ai.results[place.name];
+          const anomaly = day.segmentId ? previewInfo.c8ByKey.get(`${day.date}:${place.name}`) : undefined;
           const metaParts: string[] = [];
           if (place.stayMinutes !== null) metaParts.push(`停留 ${place.stayMinutes} 分`);
           if (place.mustVisit) metaParts.push('★必去');
@@ -2229,10 +2278,37 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               el('strong', {}, place.name),
               metaParts.length > 0 ? `（${metaParts.join('，')}）` : null,
               el('div', { class: result?.status === 'ok' || !day.segmentId ? 'meta' : 'field-hint' }, geoText),
+              anomaly
+                ? el(
+                    'div',
+                    { class: 'field-hint' },
+                    el('span', { class: 'badge sev-warning' }, 'C8'),
+                    ` ${anomaly.message}`,
+                  )
+                : null,
             ),
           );
         }
         dayBox.append(list);
+        // 當日概況：估計交通與本次匯入景點觸發的 C7 警告
+        if (day.segmentId && day.places.some((p) => ai.results[p.name]?.status === 'ok')) {
+          const transit = previewInfo.transitByDate.get(day.date);
+          const c7 = previewInfo.c7ByDate.get(day.date) ?? [];
+          if (transit) {
+            dayBox.append(
+              el(
+                'p',
+                { class: 'meta' },
+                `估計市區交通：約 ${Math.round(transit.minutes)} 分鐘（直線粗估）${transit.hasAnchor ? '' : '；無住宿／中心座標，僅估算景點間'}`,
+              ),
+            );
+          }
+          for (const r of c7) {
+            dayBox.append(
+              el('div', { class: 'field-hint' }, el('span', { class: 'badge sev-warning' }, r.code), ` ${r.message}`),
+            );
+          }
+        }
       }
       dayNodes.push(dayBox);
     }
@@ -2290,6 +2366,152 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     return box;
   }
 
+  /** 步驟 5 的檢查摘要：只列本步驟（step === 5）的錯誤／警告，點擊跳到步驟 7 */
+  function renderStep5CheckSummary(trip: Trip): HTMLElement | null {
+    const results = runChecks(trip).filter(
+      (r) => r.step === 5 && (r.severity === 'error' || r.severity === 'warning'),
+    );
+    if (results.length === 0) return null;
+    const errCount = results.filter((r) => r.severity === 'error').length;
+    const warnCount = results.filter((r) => r.severity === 'warning').length;
+    return el(
+      'div',
+      { class: 'card step-check-summary' },
+      el('p', { class: 'meta' }, `本步驟有 ${errCount} 個錯誤、${warnCount} 個警告：`),
+      el(
+        'ul',
+        { class: 'error-list' },
+        ...results.slice(0, 5).map((r) =>
+          el('li', {}, el('span', { class: `badge sev-${r.severity}` }, r.code), ` ${r.message}`),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-sm',
+            onclick: () => {
+              state.step = 7;
+              state.editingTransferId = null;
+              state.editingLodgingSegmentId = null;
+              resetPlaceUi();
+              clearMessages();
+              state.checkFilter = 'all';
+              render();
+            },
+          },
+          '查看全部檢查（步驟 7）',
+        ),
+      ),
+    );
+  }
+
+  /** 未開啟面板時，顯示目前行程的 AI 匯入草稿卡片（輸入或已解析兩種變體） */
+  function renderAiDraftCard(trip: Trip): HTMLElement | null {
+    const draft = getAiDraftStore()?.get(trip.id);
+    if (!draft) return null;
+    const savedText = new Date(draft.savedAt).toLocaleString();
+    const discard = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-ghost btn-sm',
+        onclick: () => {
+          getAiDraftStore()?.clear(trip.id);
+          aiImportSeq++;
+          state.aiImport = null;
+          clearMessages();
+          render();
+        },
+      },
+      '捨棄草稿',
+    );
+    if (isPreviewDraft(draft)) {
+      const { ready, skipped } = draftPreviewStats(trip, draft);
+      return el(
+        'div',
+        { class: 'card ai-draft-card' },
+        el('h3', {}, '未完成的 AI 匯入草稿'),
+        el('p', { class: 'meta' }, `可匯入 ${ready}、略過 ${skipped}（${savedText}）`),
+        el(
+          'div',
+          { class: 'actions' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-sm',
+              onclick: () => {
+                aiImportSeq++;
+                state.aiImport = restoreAiImport(trip, draft);
+                clearMessages();
+                render();
+              },
+            },
+            '繼續預覽',
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-sm',
+              onclick: () => {
+                aiImportSeq++;
+                state.aiImport = {
+                  phase: 'input',
+                  parsed: null,
+                  planned: null,
+                  results: {},
+                  progress: { done: 0, total: 0 },
+                  error: null,
+                };
+                clearMessages();
+                handleAiParse(trip, draft.rawText);
+              },
+            },
+            '重新解析',
+          ),
+          discard,
+        ),
+      );
+    }
+    return el(
+      'div',
+      { class: 'card ai-draft-card' },
+      el('h3', {}, '未完成的 AI 匯入輸入'),
+      el('p', { class: 'meta' }, savedText),
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-sm',
+            onclick: () => {
+              aiImportSeq++;
+              state.aiImport = {
+                phase: 'input',
+                parsed: null,
+                planned: null,
+                results: {},
+                progress: { done: 0, total: 0 },
+                error: null,
+              };
+              clearMessages();
+              render();
+            },
+          },
+          '繼續編輯',
+        ),
+        discard,
+      ),
+    );
+  }
+
   function renderStep5(trip: Trip): HTMLElement {
     if (trip.segments.length === 0) {
       return el(
@@ -2321,6 +2543,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           ),
         ),
       ),
+      renderStep5CheckSummary(trip),
+      state.aiImport ? null : renderAiDraftCard(trip),
       ...(state.aiImport ? [renderAiImportPanel(trip)] : []),
       ...trip.segments.map((segment) => renderPlaceSegmentCard(trip, segment)),
     );
@@ -3620,7 +3844,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       el(
         'p',
         { class: 'meta' },
-        '自動檢查 C1–C6 與人工提醒 R1–R2；點擊任一結果會跳到對應步驟並開啟可編輯的欄位，步驟列狀態也會即時更新。',
+        '自動檢查 C1–C8 與人工提醒 R1–R2；點擊任一結果會跳到對應步驟並開啟可編輯的欄位，步驟列狀態也會即時更新。',
       ),
       el(
         'div',

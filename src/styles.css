@@ -255,6 +255,21 @@ h3 {
   margin: 0 0 0.5rem;
 }
 
+/* AI 匯入草稿卡片與步驟 5 檢查摘要：沿用 .card，僅以暖色邊框區隔「未完成」提示 */
+.ai-draft-card {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+}
+
+.ai-draft-card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.step-check-summary .error-list {
+  margin-bottom: 0.75rem;
+}
+
+
 .form .field {
   display: flex;
   flex-direction: column;

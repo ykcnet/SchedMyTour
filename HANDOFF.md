@@ -1,6 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-17｜T1–T12 與所有後續改進完成（最近車站保存＋2 位小數、OSM 搜尋帶入住宿/當日往返、外部連結校正、當日往返編輯、短連結展開、單日 manual Transfer、Web Share Target、Overpass 區域端點優先、AI 行程 Markdown 匯入）。
+> 2026-12-18 本地未提交：AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示（待 commit／部署）。
 > 最新提交：`6a9232e`（部署成功，workflow `50065238171`）；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
@@ -120,6 +121,22 @@
   - `scripts/smoke.mjs` 新增 AI MD 匯入流程（mock Nominatim 依關鍵字回傳淺草寺座標），驗證匯入後自動分配到 2026-04-03。
   - 測試：25 files、256 tests passed；`smoke` 通過。
 
+- [已做] **AI 匯入草稿（持久化，但不正式寫入行程）**：
+  - `src/ui/aiImportDraft.ts`：`AiImportDraft`／`AiImportState`／`AiGeoResult` 型別、`createDraftStore`（localStorage key `schedmytour:ai-import-draft:v1`，每 tripId 一份；壞 JSON／格式錯誤回 null、setItem 丟錯安靜忽略、rawText 超過 200K 字元截斷）、`restoreAiImport`（依目前 trip 重新 `planAiDays` 對應段，段延長後原本略過的景點可沿用已查座標直接匯入）、`draftPreviewStats`／`isPreviewDraft`。
+  - `saveInput` 語意：**永不覆寫／降級已存在的已解析草稿**（`existing.parsed !== null` 直接 return，空白與非空白皆然），只有現有草稿不存在或為 input-only 時才建立／更新／清除；重新解析成功（`saveParsed`）才取代 preview，中途取消或切步驟仍保留舊 preview。`isValidDraft` 深層驗證：`savedAt` 須可被 `Date.parse` 解析、`results` 每筆 entry 形狀（ok 需合法 coord＋string displayName、failed 需 string reason）、`parsed.days`／`places` 各欄位基本形狀、`warnings` 全為 string。
+  - `app.ts`：步驟 5 標題卡後顯示草稿卡片（輸入／已解析兩變體：繼續編輯／繼續預覽／重新解析／捨棄草稿）；面板 textarea 預填草稿 rawText、輸入即存（不逐字 render）、選檔也存；`handleAiParse` 開始先存 input、進 preview 存完整草稿（段外日期也一併查座標，讓還原後可匯入）；`handleAiApply` 成功寫入後才清草稿（added===0 或驗證失敗不清）；取消只關面板不清草稿；`deleteTrip` 刪除後清草稿；JSON 匯入 overwrite 成功後清 incoming 與被移除舊行程的草稿；`resetPlaceUi` 仍清可見 state 但不清 localStorage 草稿。另加 `renderStep5CheckSummary`（列出本步驟 error／warning 並可跳步驟 7）。
+  - `scripts/smoke.mjs` 加入草稿流程驗證：解析進預覽→切到步驟 7→回步驟 5 見草稿卡片→「繼續預覽」不重查直接回預覽→確認匯入後 localStorage 草稿清空、卡片消失。
+  - 測試：新增 `src/ui/aiImportDraft.test.ts`（16 tests）。
+
+- [已做] **座標異常偵測（C8）與行程合理性檢查（C7）**（2026-12-18，未 commit）：
+  - `src/check/geo.ts`：從 engine 抽出 `haversineKm`／`estimateTravelMinutes`／`isValidCoord` 與速度常數，供 engine、route、transit 共用；`engine.ts` re-export 維持相容。
+  - `src/check/route.ts`：`detectCoordAnomalies`（C8 警告，step 5，帶 placeId；距錨點 > 150 km，或無錨點時距同日其他景點中位數 > 300 km 且同日 ≥ 3 景點）；`checkRouteReasonableness`（C7 警告，step 5，帶 segmentId＋date：當日交通 > max(90 分, 30%×dailyMaxMinutes)、非當日往返日單腿 > 45 分或 > 12 km、2-opt 可省 ≥ 15 分且 ≥ 20% 時列建議順序）；`buildAiPreviewInfo`（以 `applyAiItineraryImport` 模擬匯入後計算本次匯入的 C7／C8 與當日估計交通，不寫入行程）。
+  - `src/model/types.ts`：`CheckResult.code` 加 `C7`／`C8`；`engine.runChecks` 納入兩者。
+  - `src/ui/app.ts`：AI 匯入預覽每景點顯示 C8 警示、每日顯示估計市區交通與 C7 警告；步驟 7 說明改 C1–C8；步驟 5 檢查摘要自動納入 C7／C8。
+  - `src/check/route.test.ts`（18 tests）涵蓋座標異常門檻／中位數／當日往返中心、C7 三個子項、實填優先、最佳順序不誤報、預覽模擬。critic 修正：當日往返中心座標無效時 C8 略過不退回住宿錨點；C7 長腿有實填時分開呈現實填與直線粗估；AI 預覽排除匯入前既有的 C7 警告。
+  - README／`SchedMyTour-spec-Gemini.md`（C7／C8 規則與 D10、D25）已更新。
+  - 測試：27 files、290 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；最新提交 `6a9232e` 部署成功（workflow `50065238171`）。
@@ -168,16 +185,16 @@ M:\dev\projects\schedmytour
 └─ src/
    ├─ main.ts / styles.css
    ├─ model/   types.ts, dates.ts, factories.ts, nodes.ts, validate.ts (+ *.test.ts)
-   ├─ check/   engine.ts (+ engine.test.ts)
+   ├─ check/   engine.ts, geo.ts, route.ts (+ *.test.ts)
    ├─ storage/ db.ts, export.ts (+ *.test.ts)
    ├─ ui/      app.ts, dom.ts, files.ts, status.ts, skeleton.ts (+ *.test.ts)
    └─ test/    fixtures.ts
 ```
 
-## 最新測試與部署證據（2026-12-17）
+## 最新測試與部署證據（2026-12-18）
 
-- [證據] `npx vitest run`：25 files、256 tests passed。
-- [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、AI 行程 MD 匯入、最近車站保存、Web Share Target、離線重載、ICS/Markdown 下載）。
+- [證據] `npx vitest run`：27 files、290 tests passed（含 `route.test.ts` 18 tests）。
+- [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`6a9232e` workflow `50065238171` success；`https://ykcnet.github.io/SchedMyTour/` 線上檢查通過（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
 
 ## 指令（先 `. M:\dev\tools\env.ps1`）

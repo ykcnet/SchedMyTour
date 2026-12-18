@@ -1,4 +1,4 @@
-import { estimateTravelMinutes, haversineKm, isValidCoord } from '../check/engine';
+import { estimateTravelMinutes, haversineKm, isValidCoord } from '../check/geo';
 import { scheduleDates } from '../model/dates';
 import type { Coord, LocalDate, Place, Segment, Trip } from '../model/types';
 

@@ -28,46 +28,10 @@ import type {
   Trip,
 } from '../model/types';
 
-export const WALK_SPEED_KMH = 4;
-export const WALK_THRESHOLD_KM = 1.2;
-export const TRANSIT_SPEED_KMH = 20;
-export const TRANSIT_WAIT_MINUTES = 10;
-
-const EARTH_RADIUS_KM = 6371;
-
-function toRad(deg: number): number {
-  return (deg * Math.PI) / 180;
-}
-
-export function isValidCoord(coord: unknown): coord is Coord {
-  if (typeof coord !== 'object' || coord === null) return false;
-  const { lat, lng } = coord as { lat?: unknown; lng?: unknown };
-  return (
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    lng >= -180 &&
-    lng <= 180
-  );
-}
-
-export function haversineKm(a: Coord, b: Coord): number {
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
-export function estimateTravelMinutes(km: number): number {
-  if (km <= 0) return 0;
-  if (km <= WALK_THRESHOLD_KM) return (km / WALK_SPEED_KMH) * 60;
-  return (km / TRANSIT_SPEED_KMH) * 60 + TRANSIT_WAIT_MINUTES;
-}
+// 距離與時間粗估的基礎函式集中於 geo.ts（route.ts 與 transit.ts 共用，避免循環依賴）
+import { estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
+export { WALK_SPEED_KMH, WALK_THRESHOLD_KM, TRANSIT_SPEED_KMH, TRANSIT_WAIT_MINUTES, estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
+import { checkRouteReasonableness, detectCoordAnomalies } from './route';
 
 type ResultExtra = Pick<Partial<CheckResult>, 'segmentId' | 'placeId' | 'transferId' | 'date'>;
 
@@ -868,6 +832,8 @@ export function runChecks(trip: Trip): CheckResult[] {
     ...checkC4(trip),
     ...checkC5(trip),
     ...checkC6(trip),
+    ...checkRouteReasonableness(trip),
+    ...detectCoordAnomalies(trip),
     ...reminders(),
   ];
 }

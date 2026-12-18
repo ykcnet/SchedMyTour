@@ -839,7 +839,7 @@ describe('R1 / R2 人工提醒', () => {
     trip.segments[0]!.lodging = null;
     const results = runChecks(trip);
     for (const result of results) {
-      expect(result.code).toMatch(/^C[1-6]$|^R[12]$/);
+      expect(result.code).toMatch(/^C[1-8]$|^R[12]$/);
       expect(result.step).toBeGreaterThanOrEqual(2);
       expect(result.step).toBeLessThanOrEqual(7);
       expect(result.message.length).toBeGreaterThan(0);
