@@ -1,12 +1,16 @@
-const CACHE = 'schedmytour-shell-v1';
+const BUILD_ID = '__SW_BUILD_ID__';
+const CACHE = `schedmytour-shell-${BUILD_ID}`;
 const TILE_CACHE = 'schedmytour-tiles-v1';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 const TILE_HOSTS = ['tile.openstreetmap.org', 'a.tile.openstreetmap.org', 'b.tile.openstreetmap.org', 'c.tile.openstreetmap.org'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()),
-  );
+  // 不自動 skipWaiting：新版留在 waiting，讓頁面顯示「有新版本可用」提示後再由使用者重新載入
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)));
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

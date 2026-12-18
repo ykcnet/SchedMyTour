@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能提交：`76c1167`（版本序顯示 v0.2.0、版本序 30，部署成功，workflow `50218453864`；版本序隨每次提交自動 +1）；網站：https://ykcnet.github.io/SchedMyTour/
+> 最新功能提交：`76c1167`（版本序顯示 v0.2.0、版本序 30；版本序隨每次提交自動 +1）；後續新增 PWA 更新提示（v0.2.0）；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -144,9 +144,17 @@
   - `scripts/smoke.mjs` 開頭驗證頂欄與頁尾版本標示。
   - 測試：28 files、295 tests passed；`tsc`、`build`、`smoke` 通過。
 
+- [已做] **PWA 更新提示（2026-12-18）**：
+  - `public/sw.js`：`CACHE` 改為 `schedmytour-shell-${BUILD_ID}`（佔位符 `__SW_BUILD_ID__` 由 vite 在建置後注入 `version-buildSeq-commit`）；install 不再自動 `skipWaiting`，新版停在 waiting；新增 `message` 事件收到 `SKIP_WAITING` 才 `self.skipWaiting()`。
+  - `vite.config.ts`：新增 `injectSwBuildId` 外掛（`closeBundle` 替換 `dist/sw.js` 佔位符），讓每次部署 `sw.js` 內容不同、瀏覽器才會偵測到新版；`src/node-builtins.d.ts` 補 `existsSync`／`writeFileSync` 宣告。
+  - `src/main.ts`：`initServiceWorker()` 註冊 SW；`registration.waiting` 或 `updatefound`→installed 且有 controller 時顯示底部 `.update-banner`「有新版本可用（目前 vX #Y）」＋「重新載入」（送 `SKIP_WAITING`，`controllerchange` 後 reload）／「稍後」；首次安裝不提示；`visibilitychange`／`focus`／`online` 與每 30 分鐘呼叫 `registration.update()`。
+  - `src/styles.css`：`.update-banner`／`.update-banner-actions` 固定底部提示樣式（尊重 safe-area）。
+  - `scripts/smoke.mjs`：SW 離線測試後以覆寫 `sw.js` 內容＋`registration.update()` 模擬新版，驗證提示出現、按「重新載入」後新 SW 啟用且提示消失。
+  - 測試：28 files、295 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
-1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；最新功能提交 `76c1167`（v0.2.0・版本序 30）部署成功（workflow `50218453864`）；其後僅文件提交會使版本序自動再 +1。
+1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；版本序顯示 `76c1167`（v0.2.0・版本序 30）部署成功（workflow `50218453864`），其後含 PWA 更新提示；版本序隨每次提交自動 +1。
 2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、0 page error。
 3. 仍建議手機手動確認：Chrome 選單實際「安裝應用程式／加到主畫面」、從 Google Maps 按分享選 SchedMyTour（Web Share Target 系統分享選單）、走過地圖後斷網看已快取圖磚、匯出 ICS 匯入手機行事曆確認時區與鬧鐘。
 
@@ -155,7 +163,7 @@
 - 無規格內待作項目；如實測有問題再依回報修正。
 - iPhone Safari 加入主畫面與離線尚未實測（目前只有 Android 實機）。
 - 公開 Overpass 端點可能同時異常；已做 ovp 區域端點優先＋多個全球鏡像 fallback＋手動車站欄位，若全掛時會顯示忙碌/限流並可稍後重試。
-- 體驗可選改進：景點拖曳排序、PWA 新版本更新提示（部署後提示重新載入）、景點分類標籤自動完成。
+- 體驗可選改進：景點拖曳排序、景點分類標籤自動完成。
 - 外部連結（Trip.com 以 `searchWord`、Skyscanner 以名稱 slug、Agoda 根網址參數）可能隨網站改動；城市代碼欄位可在需要時再加。
 - AI 行程 MD 匯入目前只支援固定模板（不支援自由格式 AI 輸出）。
 
@@ -165,7 +173,7 @@
 - 單日行程（無段）目前不提供步驟 5 景點排程與地圖（會顯示提示）。
 - 公開 Overpass／Nominatim 為免金鑰公共服務，無 SLA；Nominatim 每次請求間隔 ≥ 1.1 秒，AI 行程匯入景點多時需等待，且查無座標的景點會被略過。
 - Google Maps 短連結展開依賴 fetch follow redirect；瀏覽器 CORS 或網路失敗時列為未解析，需改貼完整連結。
-- PWA 圖示是程式產生的暫用圖；`sw.js` 沒有版本更新提示；僅在 production build 註冊。
+- PWA 圖示是程式產生的暫用圖；`sw.js` 快取名含 build id，新版 Service Worker 安裝後停在 waiting，App 顯示「有新版本可用（目前 vX #Y）」提示，使用者按「重新載入」或「稍後」；僅在 production build 註冊。
 - M 槽 npm 11.20 安裝時會對 install scripts 印 allowScripts 警告；以 `npm install --ignore-scripts` 完成，Vite／Vitest 執行正常。
 
 ## 關鍵決策（此次新增）
@@ -201,7 +209,7 @@ M:\dev\projects\schedmytour
 ## 最新測試與部署證據（2026-12-18）
 
 - [證據] `npx vitest run`：28 files、295 tests passed（含 `route.test.ts` 18 tests、`version.test.ts` 5 tests）。
-- [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、ICS/Markdown 下載）。
+- [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
 
 ## 指令（先 `. M:\dev\tools\env.ps1`）

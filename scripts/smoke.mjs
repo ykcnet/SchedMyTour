@@ -46,6 +46,8 @@ const MIME = {
   '.svg': 'image/svg+xml',
 };
 
+let swOverride = null;
+
 const server = http.createServer(async (req, res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -63,7 +65,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' });
-    res.end(await readFile(file));
+    res.end(rel === 'sw.js' && swOverride !== null ? swOverride : await readFile(file));
   } catch (error) {
     res.writeHead(500);
     res.end(String(error));
@@ -328,6 +330,32 @@ try {
   await page.waitForSelector('h1:has-text("我的行程")', { timeout: 10000 });
   await page.locator('.trip-card').filter({ hasText: '東京五日' }).waitFor();
   await context.setOffline(false);
+
+  log('PWA 更新提示：新版 Service Worker 等待時顯示提示並可重新載入');
+  const swOnDisk = await readFile(path.join(distDir, 'sw.js'));
+  swOverride = Buffer.concat([swOnDisk, Buffer.from('\n// smoke simulated update\n')]);
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    await registration?.update();
+  });
+  await page.waitForSelector('.update-banner', { timeout: 15000 });
+  const updateText = await page.locator('.update-banner').innerText();
+  if (!updateText.includes('有新版本可用')) throw new Error(`更新提示文字不正確：${updateText}`);
+  await page.evaluate(() => {
+    window.__beforeUpdateReload = true;
+  });
+  await page.locator('.update-banner').getByRole('button', { name: '重新載入' }).click();
+  await page.waitForFunction(() => !window.__beforeUpdateReload, null, { timeout: 15000 });
+  await page.waitForSelector('h1:has-text("我的行程")', { timeout: 15000 });
+  const swState = await page.evaluate(async () => {
+    const ready = await navigator.serviceWorker.ready;
+    const registration = await navigator.serviceWorker.getRegistration();
+    return { active: ready.active?.state ?? null, waiting: Boolean(registration?.waiting) };
+  });
+  if (swState.active !== 'activated' || swState.waiting) {
+    throw new Error(`更新後 Service Worker 狀態異常：${JSON.stringify(swState)}`);
+  }
+  if ((await page.locator('.update-banner').count()) !== 0) throw new Error('重新載入後更新提示未消失');
 
   log('Web Share Target：分享內容進匯入流程');
   const sharedUrl =

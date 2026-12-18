@@ -17,6 +17,8 @@
 
 頂欄顯示目前版本（例如 `v0.2.0 #30`）：`#` 後為版本序（git 提交數，每次提交自動 +1），完整 semver、版本序與 commit 短碼顯示在頁尾。建置時由 `vite.config.ts` 注入；發佈時更新 `package.json` 的 `version`，沒有 git 的環境會退回 `v0.0.0`／未提供。
 
+部署新版後，已開啟的 PWA 會在回到前景（或每 30 分鐘檢查）時偵測到新的 Service Worker，畫面下方顯示「有新版本可用（目前 vX #Y）」；按「重新載入」切換到新版，或按「稍後」繼續使用目前版本。Service Worker 快取名含 build id，切換後舊版快取會自動清除。
+
 ## 開發
 
 ```powershell
