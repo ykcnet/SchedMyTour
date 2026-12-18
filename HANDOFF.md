@@ -227,10 +227,12 @@
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `c90928e`（v0.2.0・版本序 41，Google Maps 分享短連結備援）；版本序隨每次提交自動 +1。
 2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、PWA 更新提示、Google Maps 分享選單選 SchedMyTour 並成功匯入預覽（2026-12-18，v0.2.0 #41）、離線圖磚（v0.2.0 #42）、Chrome 選單「安裝並建立捷徑」已安裝狀態顯示可直接開啟（v0.2.0 #43）、Chrome 全新安裝提示（v0.2.0 #46）、ICS 匯出並匯入 LifeTempo 行事曆（2026-12-18，v0.2.0 #44）。
 3. 無其他手機手動項目；無 iPhone 裝置，iPhone Safari 未實測。
+4. 目前暫停實測：LifeTempo 測試事件（30 筆）與手機 Downloads 測試檔已清除；待使用者重新規劃香港行程資料後，再重新匯出 ICS／匯入 LifeTempo 實測。
 
 ## [待決]
 
 - 無規格內待作項目；如實測有問題再依回報修正。
+- 等待使用者重新規劃香港行程資料後，再重新匯出 ICS 並匯入 LifeTempo 實測（測試資料目前已清除）。
 - 無 iPhone 裝置，iPhone Safari 加入主畫面與離線未實測。
 - 公開 Overpass 端點可能同時異常；已做 ovp 區域端點優先＋多個全球鏡像 fallback＋手動車站欄位，若全掛時會顯示忙碌/限流並可稍後重試。
 - 已做體驗改進：景點拖曳排序、景點分類標籤自動完成與篩選、批次標籤編輯、PWA 更新提示、版本序顯示、正式 PWA 圖示；目前無其他必做改進。
