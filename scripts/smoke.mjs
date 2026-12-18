@@ -151,6 +151,28 @@ try {
   }
   log(`版本標示：${versionBadge}｜${footerVersion}`);
 
+  const iconCheck = await page.evaluate(async () => {
+    const manifest = await (await fetch('./manifest.webmanifest')).json();
+    const icons = manifest.icons ?? [];
+    const missing = [];
+    for (const icon of icons) {
+      const res = await fetch(icon.src, { cache: 'no-store' });
+      if (!res.ok) missing.push(icon.src);
+    }
+    const appleHref = document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href') ?? '';
+    const appleRes = appleHref ? await fetch(appleHref, { cache: 'no-store' }) : null;
+    return {
+      count: icons.length,
+      hasMaskable: icons.some((icon) => (icon.purpose ?? '').includes('maskable')),
+      missing,
+      appleOk: Boolean(appleRes && appleRes.ok),
+    };
+  });
+  if (iconCheck.count < 4 || !iconCheck.hasMaskable || iconCheck.missing.length > 0) {
+    throw new Error(`manifest 圖示不完整：${JSON.stringify(iconCheck)}`);
+  }
+  if (!iconCheck.appleOk) throw new Error('apple-touch-icon 無法讀取');
+
   log('步驟 1：新增行程');
   await page.getByRole('button', { name: '新增行程' }).click();
   await page.fill('input[name="name"]', '東京五日');

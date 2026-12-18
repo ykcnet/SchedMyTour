@@ -1,7 +1,7 @@
 const BUILD_ID = '__SW_BUILD_ID__';
 const CACHE = `schedmytour-shell-${BUILD_ID}`;
 const TILE_CACHE = 'schedmytour-tiles-v1';
-const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-192.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
 const TILE_HOSTS = ['tile.openstreetmap.org', 'a.tile.openstreetmap.org', 'b.tile.openstreetmap.org', 'c.tile.openstreetmap.org'];
 
 self.addEventListener('install', (event) => {

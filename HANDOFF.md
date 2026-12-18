@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：步驟 5 景點拖曳排序、景點參考半徑預設不限已上線（`42c61d1`，v0.2.0・版本序 34）；2026-12-18 本地未提交：景點分類標籤（OSM 類型推測、表單自動完成、標籤篩選）；網站：https://ykcnet.github.io/SchedMyTour/
+> 最新功能：景點分類標籤已上線（`f907292`，v0.2.0・版本序 35）；前次：景點拖曳排序、景點參考半徑預設不限（`42c61d1`，版本序 34）；2026-12-18 本地未提交：PWA 圖示替換與頁面預覽 meta；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -180,6 +180,15 @@
   - critic 修正：自動完成改用 `completeTagToken` 保留前段空格；標籤篩選若該標籤已不存在於段內自動視同全部（`activeTagFor`）；標籤輸入加 `id` 與 `<label for>` 關聯。
   - 測試：29 files、334 tests passed；`tsc`、`build`、`smoke` 通過。
 
+- [已做] **PWA 圖示替換與頁面預覽 meta（2026-12-18，未 commit／部署）**：
+  - `public/icons/icon.svg`：向量來源（青色漸層底＋波紋、白色地圖釘＋金色勾勾、底部琥珀虛線路徑）；內容皆在 maskable 中央安全區內。
+  - 以 headless Chrome 由 `icon.svg` 產出 `icon-192.png`／`icon-512.png`（any）、`icon-maskable-192.png`／`icon-maskable-512.png`（maskable）、`apple-touch-icon.png`（180×180），覆蓋舊的暫用圖示。
+  - `public/manifest.webmanifest`：icons 拆成 any 192／512 與 maskable 192／512 四個項目。
+  - `index.html`：`description`、iOS 主畫面 meta（`apple-mobile-web-app-*`、`mobile-web-app-capable`）、Open Graph `og:title/description/type/image`（image 指向 `https://ykcnet.github.io/SchedMyTour/icons/icon-512.png`）、SVG＋PNG favicon、`apple-touch-icon` 改指 180×180 新檔。
+  - `public/sw.js`：`APP_SHELL` 加入 `icon.svg`、兩個 maskable 圖示與 `apple-touch-icon.png`，離線預載。
+  - `scripts/smoke.mjs`：MIME 加 `.svg`，開頭驗證 manifest 各圖示可讀取。
+  - 測試：29 files、334 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；版本序顯示 `76c1167`（v0.2.0・版本序 30）部署成功（workflow `50218453864`），其後含 PWA 更新提示；版本序隨每次提交自動 +1。
@@ -201,7 +210,7 @@
 - 單日行程（無段）目前不提供步驟 5 景點排程與地圖（會顯示提示）。
 - 公開 Overpass／Nominatim 為免金鑰公共服務，無 SLA；Nominatim 每次請求間隔 ≥ 1.1 秒，AI 行程匯入景點多時需等待，且查無座標的景點會被略過。
 - Google Maps 短連結展開依賴 fetch follow redirect；瀏覽器 CORS 或網路失敗時列為未解析，需改貼完整連結。
-- PWA 圖示是程式產生的暫用圖；`sw.js` 快取名含 build id，新版 Service Worker 安裝後停在 waiting，App 顯示「有新版本可用（目前 vX #Y）」提示，使用者按「重新載入」或「稍後」；僅在 production build 註冊。
+- `sw.js` 快取名含 build id，新版 Service Worker 安裝後停在 waiting，App 顯示「有新版本可用（目前 vX #Y）」提示，使用者按「重新載入」或「稍後」；僅在 production build 註冊。PWA 圖示由 `public/icons/icon.svg` 產出（含 maskable 與 apple-touch-icon）。
 - M 槽 npm 11.20 安裝時會對 install scripts 印 allowScripts 警告；以 `npm install --ignore-scripts` 完成，Vite／Vitest 執行正常。
 
 ## 關鍵決策（此次新增）
@@ -224,7 +233,7 @@ M:\dev\projects\schedmytour
 │  ├─ manifest.webmanifest
 │  ├─ sw.js
 │  ├─ .nojekyll
-│  └─ icons/icon-192.png, icon-512.png
+│  ├─ icons/icon.svg, icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png, apple-touch-icon.png
 └─ src/
    ├─ main.ts / styles.css
    ├─ model/   types.ts, dates.ts, factories.ts, nodes.ts, validate.ts (+ *.test.ts)
