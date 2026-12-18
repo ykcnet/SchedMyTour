@@ -273,6 +273,8 @@ interface AppState {
   placeSelections: Record<string, string[]>;
   /** 步驟 5 每段批次標籤輸入草稿；不持久化（oninput 更新、不 render） */
   batchTagTexts: Record<string, string>;
+  /** 步驟 8 總覽的標籤篩選（僅影響畫面與列印；不持久化） */
+  overviewTagFilter: string | null;
 }
 
 function errorMessage(error: unknown): string {
@@ -343,6 +345,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     placeTagFilters: {},
     placeSelections: {},
     batchTagTexts: {},
+    overviewTagFilter: null,
   };
 
   let activeMaps: L.Map[] = [];
@@ -399,6 +402,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     state.placeTagFilters = {};
     state.placeSelections = {};
     state.batchTagTexts = {};
+    state.overviewTagFilter = null;
   }
 
   function clearMessages(): void {
@@ -4220,9 +4224,68 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       overview.append(transferList);
     }
 
+    const assignedPlaces = days.flatMap((day) => day.places.map((item) => item.place));
+    const overviewTags = collectPlaceTags(assignedPlaces);
+    const activeOverviewTag =
+      state.overviewTagFilter !== null && overviewTags.includes(state.overviewTagFilter)
+        ? state.overviewTagFilter
+        : null;
+    if (overviewTags.length > 0) {
+      const counts = new Map<string, number>();
+      for (const place of assignedPlaces) {
+        for (const tag of normalizeTags(place.tags ?? [])) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+      const makeFilterButton = (label: string, tag: string | null): HTMLElement =>
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-sm tag-filter-btn' + (activeOverviewTag === tag ? ' is-active' : ''),
+            'aria-pressed': activeOverviewTag === tag ? 'true' : 'false',
+            onclick: () => {
+              state.overviewTagFilter = activeOverviewTag === tag ? null : tag;
+              render();
+            },
+          },
+          label,
+        );
+      const filterBar = el(
+        'div',
+        {
+          class: 'tag-filter overview-tag-filter no-print',
+          role: 'group',
+          'aria-label': '總覽標籤篩選',
+        },
+        makeFilterButton('全部', null),
+        ...overviewTags.map((tag) => makeFilterButton(`${tag} ${counts.get(tag) ?? 0}`, tag)),
+      );
+      if (activeOverviewTag) {
+        filterBar.append(
+          el(
+            'p',
+            { class: 'field-hint' },
+            '標籤篩選中：僅列出符合的景點（不顯示市區交通路段）；Markdown／ICS 匯出仍包含全部景點。',
+          ),
+        );
+      }
+      overview.append(filterBar);
+    }
+
     overview.append(el('h3', {}, '每日行程'));
+    if (activeOverviewTag) {
+      overview.append(
+        el(
+          'p',
+          { class: 'meta print-only' },
+          `（列印內容僅含「${activeOverviewTag}」標籤的景點；完整行程請見 Markdown／ICS 匯出或切回全部）`,
+        ),
+      );
+    }
     if (days.length === 0) overview.append(el('p', { class: 'meta' }, '此行程尚無排程日。'));
     for (const day of days) {
+      const visiblePlaces = activeOverviewTag
+        ? day.places.filter((item) => normalizeTags(item.place.tags ?? []).includes(activeOverviewTag))
+        : day.places;
       const dayBox = el(
         'div',
         { class: 'itinerary-day' },
@@ -4243,9 +4306,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       }
       if (day.places.length === 0) {
         dayBox.append(el('p', { class: 'meta' }, '本日未安排景點'));
+      } else if (visiblePlaces.length === 0) {
+        dayBox.append(el('p', { class: 'meta' }, `本日無符合「${activeOverviewTag}」標籤的景點`));
       } else {
         const list = el('ol', { class: 'itinerary-places' });
-        for (const item of day.places) {
+        for (const item of visiblePlaces) {
           const place = item.place;
           const timeText =
             item.arrivalMinutes !== null
@@ -4264,6 +4329,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               {},
               el('strong', {}, place.name),
               place.mustVisit ? el('span', { class: 'tag' }, ' ★必去') : null,
+              renderTagChips(place.tags ?? []),
               el('div', { class: 'meta' }, bits.join('・')),
               place.notes ? el('div', { class: 'meta' }, `備註：${place.notes}`) : null,
               el(
@@ -4276,7 +4342,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         }
         dayBox.append(list);
       }
-      if (day.legs.length > 0) {
+      if (!activeOverviewTag && day.legs.length > 0) {
         dayBox.append(
           el(
             'p',

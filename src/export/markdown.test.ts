@@ -45,6 +45,7 @@ describe('Markdown 行程檔輸出', () => {
     p1.ticketPrice = { amount: 500, currency: 'JPY' };
     p1.lastEntry = '20:00';
     p1.notes = '雷門\n第二行';
+    p1.tags = ['寺廟', ' 美食 ', '寺廟'];
     p1.actualTravelToNextMinutes = 5;
 
     const md = buildMarkdown(trip);
@@ -53,6 +54,7 @@ describe('Markdown 行程檔輸出', () => {
     expect(md).toContain('- 訂位代號：CONF-1');
     expect(md).toContain('- 備註：含早餐');
     expect(md).toContain('- 門票（每人）：500 JPY');
+    expect(md).toContain('- 標籤：寺廟、美食');
     expect(md).toContain('- 開放時間：wed 09:00-21:00（最後入場 20:00）');
     expect(md).toContain('- 備註：雷門 第二行');
     expect(md).toContain('約 5 分鐘（實填）');

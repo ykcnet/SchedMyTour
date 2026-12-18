@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：PWA 圖示替換與頁面預覽 meta 已上線（`e1b9db8`，v0.2.0・版本序 36）；前次：景點分類標籤（`f907292`，版本序 35）、拖曳排序與參考半徑預設不限（`42c61d1`，版本序 34）；2026-12-18 本地未提交：景點標籤批次編輯；網站：https://ykcnet.github.io/SchedMyTour/
+> 最新功能：景點標籤批次編輯已上線（`3f6882a`，v0.2.0・版本序 37）；前次：PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；2026-12-18 本地未提交：標籤延伸到步驟 8 總覽與 Markdown 輸出；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -196,6 +196,14 @@
   - `src/ui/places.test.ts`：新增 8 tests（跨日＋候選池批次加入、部分重複、移除部分／全部、trim、no-op 不動 updatedAt、空標籤與不存在 id 錯誤、不 mutate 輸入、空 placeIds 與移除時清重複）。
   - `scripts/smoke.mjs`：標籤篩選後新增批次編輯 flow——勾選 4/1 銀座＋4/3 淺草寺 → 批次列「已選取 2 個景點」→ 加入 `美食, 夜景` 驗證 notice 與兩景點標籤（未選的 4/1 淺草寺不變）→ 再選取移除 `夜景` 驗證 notice 與保留 `美食`。
   - critic 修正：標籤篩選「全部」在原本無篩選時不再誤清選取（僅篩選實際變更才清）；批次成功後才清 selections／輸入草稿（`saveTripUpdate` 新增 optional onSuccess；存檔失敗保留可重試）；checkbox `aria-label` 加日期／候選池脈絡、切換後保留焦點；remove 回寫 `normalizeTags` 清重複；id 比對改用 Set；空選取早退；print 隱藏 `.place-select`／`.batch-tag-bar`／`.tag-filter`／`.drag-handle`。
+  - 測試：29 files、342 tests passed；`tsc`、`build`、`smoke` 通過。
+
+- [已做] **標籤延伸到步驟 8 總覽與 Markdown 輸出（2026-12-18，未 commit／部署）**：
+  - `src/ui/app.ts`：`AppState` 加 `overviewTagFilter: string | null`（`resetPlaceUi` 清空，不持久化）；`renderStep8` 以已分配景點的 `tags` 建立 `.tag-filter.overview-tag-filter.no-print`（全部＋各標籤與數量、aria-pressed、失效標籤視同全部）；啟用時只列符合標籤的每日景點（`normalizeTags(place.tags).includes`）、當日無符合顯示「本日無符合「X」標籤的景點」、隱藏該日市區交通路段、顯示提示「標籤篩選中：僅列出符合的景點（不顯示市區交通路段）；Markdown／ICS 匯出仍包含全部景點。」；每個總覽景點列以 `renderTagChips` 顯示標籤 chips。
+  - `src/export/markdown.ts`：匯入 `normalizeTags`；有標籤的景點在 Google Maps 行前加 `- 標籤：${tags.join('、')}`；ICS 不變。
+  - `src/export/markdown.test.ts`：測試景點標籤去重 trim 輸出 `- 標籤：寺廟、美食`。
+  - `scripts/smoke.mjs`：步驟 8 驗證總覽顯示「美食」標籤、篩選「美食 2」後 4/1 只剩銀座（不含淺草寺）且顯示提示、切回全部恢復；列印媒體查詢驗證 `.overview-tag-filter` 隱藏；Markdown 下載檢查含 `- 標籤：美食`。
+  - critic 修正：標籤統計與篩選改以 `buildItineraryDays` 實際列出的景點為準（孤兒景點不計）；總覽景點列「★必去」移到標籤 chips 前保持同行；列印時加 `.print-only` 註記「列印內容僅含「X」標籤的景點」。
   - 測試：29 files、342 tests passed；`tsc`、`build`、`smoke` 通過。
 
 ## 下一步（使用者操作）

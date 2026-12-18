@@ -645,6 +645,17 @@ textarea {
   }
 }
 
+/* 僅列印時顯示的補充說明（例如總覽標籤篩選狀態） */
+.print-only {
+  display: none;
+}
+
+@media print {
+  .print-only {
+    display: block;
+  }
+}
+
 .drag-handle:disabled,
 .btn:disabled {
   opacity: 0.5;

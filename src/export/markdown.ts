@@ -1,4 +1,5 @@
 import { formatMinutes } from '../model/dates';
+import { normalizeTags } from '../model/tags';
 import type { Trip } from '../model/types';
 import { DAYTRIP_MODE_LABELS } from '../ui/dayTrip';
 import { buildItineraryDays, googleMapsPlaceUrl } from '../ui/itinerary';
@@ -84,6 +85,8 @@ export function buildMarkdown(trip: Trip): string {
         lines.push(
           `${index + 1}. **${place.name}**${place.mustVisit ? ' ★必去' : ''}（${timeText}，${stayText}）`,
         );
+        const tags = normalizeTags(place.tags ?? []);
+        if (tags.length > 0) lines.push(`   - 標籤：${tags.join('、')}`);
         lines.push(`   - Google Maps：${googleMapsPlaceUrl(place.coord)}`);
         if (place.ticketPrice) {
           lines.push(`   - 門票（每人）：${place.ticketPrice.amount} ${place.ticketPrice.currency}`);

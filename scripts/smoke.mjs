@@ -414,12 +414,32 @@ try {
   await navTo('總覽定案');
   await page.waitForSelector('h2:has-text("東京五日")');
   await page.locator('.overview-card').waitFor();
+  await page.locator('.overview-card .place-tags .tag').filter({ hasText: '美食' }).first().waitFor();
+
+  log('步驟 8：總覽標籤篩選（美食）');
+  await page.locator('.overview-tag-filter').getByRole('button', { name: '美食 2' }).click();
+  await page.waitForSelector('.overview-tag-filter .field-hint:has-text("Markdown／ICS 匯出仍包含全部景點")');
+  const overviewDay0401 = page.locator('.itinerary-day:has(h4:has-text("2026-04-01"))');
+  if ((await overviewDay0401.locator('.itinerary-places li').count()) !== 1) {
+    throw new Error('總覽標籤篩選後 4/1 景點數不正確');
+  }
+  const overviewDay0401Text = await overviewDay0401.innerText();
+  if (!overviewDay0401Text.includes('銀座') || overviewDay0401Text.includes('淺草寺')) {
+    throw new Error(`總覽標籤篩選結果不正確：${overviewDay0401Text}`);
+  }
+  await page.locator('.overview-tag-filter').getByRole('button', { name: '全部' }).click();
+  await overviewDay0401.locator('.itinerary-places li').filter({ hasText: '淺草寺' }).waitFor();
+
   await page.emulateMedia({ media: 'print' });
   const topbarDisplay = await page.locator('.topbar').evaluate((node) => getComputedStyle(node).display);
   const overviewDisplay = await page.locator('.overview-card').evaluate((node) => getComputedStyle(node).display);
+  const overviewFilterDisplay = await page
+    .locator('.overview-tag-filter')
+    .evaluate((node) => getComputedStyle(node).display);
   await page.emulateMedia({ media: 'screen' });
   if (topbarDisplay !== 'none') throw new Error('列印樣式未隱藏頂欄');
   if (overviewDisplay === 'none') throw new Error('列印樣式把總覽區塊隱藏了');
+  if (overviewFilterDisplay !== 'none') throw new Error('列印樣式未隱藏總覽標籤篩選列');
 
   const [icsDownload] = await Promise.all([
     page.waitForEvent('download'),
@@ -439,6 +459,9 @@ try {
   const mdText = readFileSync(await mdDownload.path(), 'utf8');
   if (!mdText.includes('# 東京五日') || !mdText.includes('淺草寺')) {
     throw new Error('Markdown 內容不正確');
+  }
+  if (!mdText.includes('- 標籤：美食')) {
+    throw new Error('Markdown 內容未包含景點標籤');
   }
 
   log('重新整理後資料仍在（IndexedDB）');
