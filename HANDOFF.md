@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：步驟 5 景點拖曳排序（本次提交部署）；前次已部署：PWA 更新提示（`fa2cde2`，版本序 32）、版本序顯示（`76c1167`）、C7／C8 與 AI 匯入草稿（`8f0ea5c`）；版本序隨每次提交自動 +1；網站：https://ykcnet.github.io/SchedMyTour/
+> 最新功能：步驟 5 景點拖曳排序已上線（`173b43b`，v0.2.0・版本序 33，以線上 `sw.js` BUILD_ID `0.2.0-33-173b43b` 驗證；實機 `#32→#33` 更新提示與拖曳排序已存在）；2026-12-18 本地未提交：景點參考半徑改預設不限、選填超出只警告；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -161,6 +161,15 @@
   - critic 修正：`movePlaceToPosition` 先擋 NaN index；`startDrag` 擋拖曳中／非 primary 指標並 `setPointerCapture`（視窗外放開不卡死、cleanup 釋放）；`onDragMove`／`onDragEnd`／`onDragCancel` 過濾 `pointerId` 防第二指干擾；候選池把手標題改「拖到日期清單」、把手加 `tabindex="-1"` 並在 title 指引鍵盤用 ↑／↓；日期區缺 `data-date` 不誤當候選池；`updateDropTarget` 移入 rAF 每幀一次降低 pointermove 開銷。
   - 測試：28 files、304 tests passed；`tsc`、`build`、`smoke` 通過。
 
+- [已做] **景點參考半徑改預設不限、選填超出只警告（2026-12-18，未 commit／部署）**：
+  - 模型：`Segment.placeRadiusKm`、`DayTrip.radiusKm` 改 `number | null`（`null`＝不限）；`createSegment`／`createDayTrip` 預設 `null`；移除 `DEFAULT_PLACE_RADIUS_KM`／`DEFAULT_DAYTRIP_RADIUS_KM`。
+  - 驗證：`validate.ts` 允許 `null`，數字需有限且 >0；`skeleton.ts` 輸入型別可為 `null`；`status.ts` `skeletonFieldsValid` 允許 `null` 或正有限數；`dayTrip.ts` 半徑留空→`null`、有填非正數／非數字錯誤。
+  - C3：半徑為 `null` 時略過距離比對（也不因缺住宿／中心座標報 C3 距離警告）；有填才比對，超出由**錯誤改為警告**，仍帶 `segmentId`／`placeId`／`date` 可跳轉，訊息提示可調整或清空參考半徑；必去未分配、景點缺座標等警告維持。
+  - UI：步驟 2 段表單「景點參考半徑（km，留空＝不限）」、當日往返表單「當日往返參考半徑（km，留空＝不限）」可留空；步驟 5 段摘要／每日卡片／當日往返摘要、步驟 8、Markdown 匯出以 `radiusText()` 顯示「不限」或 `X km`；步驟 5 標題說明改為距離僅供參考；步驟 5 摘要與步驟 7 會反映 C3 僅提醒。
+  - 測試：`engine.test.ts`（設半徑才 warning、`null` 不限不報距離警、缺住宿座標搭配半徑才警告、當日往返中心半徑／dayTrip 半徑 null 不 fallback 段半徑）、`validate.test.ts`（`null` 合法、0／負數／缺欄位無效、舊格式數字半徑合法）、`dayTrip.test.ts`（留空→null、非數字錯誤）、`markdown.test.ts`（不限輸出）、`skeleton.test.ts`（null 保留／清為 null）更新；28 files、311 tests passed；`tsc`、`build`、`smoke` 通過。
+  - critic 修正：`radiusText`／表單預填／Markdown 改用寬鬆 `== null`；validate 缺欄位訊息改提示「不限請填 null」；補缺欄位／舊格式數字／dayTrip null 不 fallback 等測試；`factories` 註明無效值交由 validate 擋。
+  - 舊行程已存的 2.5 km／3 km 會保留，需在步驟 2 或當日往返表單清空欄位才會變不限（手機香港五日遊目前仍為 2.5 km，清空後 20 個 C3 半徑錯誤會消失）。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；版本序顯示 `76c1167`（v0.2.0・版本序 30）部署成功（workflow `50218453864`），其後含 PWA 更新提示；版本序隨每次提交自動 +1。
@@ -217,10 +226,11 @@ M:\dev\projects\schedmytour
 
 ## 最新測試與部署證據（2026-12-18）
 
-- [證據] `npx vitest run`：28 files、304 tests passed（含 `route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9 tests）。
+- [證據] `npx vitest run`：28 files、311 tests passed（含 `route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9 tests）。
 - [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、景點拖曳排序、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
-- [證據] Android 實機（2026-12-18，adb＋CDP，已安裝 WebAPK）：版本 `v0.2.0 #32`、footer `commit fa2cde2`；正常重新載入後 SW `controller=true`、active=activated、無 waiting、cache 含 `schedmytour-shell-0.2.0-32-fa2cde2`；香港五日遊保留 27 個景點；步驟 7 顯示 C7 2 則（2027-02-05 估計市區交通 243 分佔 41%、住宿→昂坪 25.5 km 約 86 分）、C8 0 則（使用者已以加地區後綴名稱修正座標）、C3 20 則（2.5 km 半徑與香港市區距離）；步驟 5 摘要「20 錯誤、2 警告」與跳轉按鈕正常；console／page error 0。更新提示本身於 smoke 以模擬新版驗證（實機已先在 #32，尚未遇到下一次部署）。
+- [證據] Android 實機（2026-12-18，adb＋CDP，已安裝 WebAPK）：版本 `v0.2.0 #32`、footer `commit fa2cde2`；正常重新載入後 SW `controller=true`、active=activated、無 waiting、cache 含 `schedmytour-shell-0.2.0-32-fa2cde2`；香港五日遊保留 27 個景點；步驟 7 顯示 C7 2 則（2027-02-05 估計市區交通 243 分佔 41%、住宿→昂坪 25.5 km 約 86 分）、C8 0 則（使用者已以加地區後綴名稱修正座標）、C3 20 則（2.5 km 半徑與香港市區距離）；步驟 5 摘要「20 錯誤、2 警告」與跳轉按鈕正常；console／page error 0。
+- [證據] Android 實機 PWA 更新提示（2026-12-18，adb＋CDP，WebAPK）：`v0.2.0 #32` 頁面執行 `registration.update()` 後，下方出現「有新版本可用（目前 v0.2.0 #32）」＋「重新載入」／「稍後」，SW waiting=installed，新 shell cache `schedmytour-shell-0.2.0-33-173b43b` 已建立；按下「重新載入」後頁面變 `v0.2.0 #33`（footer `commit 173b43b`）、waiting 清空、active=activated、controller=true、舊 #32 shell cache 已刪除、香港五日遊仍保留 27 個景點、console／page error 0。
 
 ## 指令（先 `. M:\dev\tools\env.ps1`）
 

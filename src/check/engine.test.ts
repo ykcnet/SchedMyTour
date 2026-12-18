@@ -336,22 +336,35 @@ describe('手動城市間交通 manual（單日行程）', () => {
 });
 
 describe('C3 景點距離範圍', () => {
-  it('景點超出住宿半徑 → 錯誤', () => {
+  it('景點超出參考半徑 → 警告（僅提醒）', () => {
+    const trip = makeTrip();
+    trip.segments[0]!.placeRadiusKm = 2.5;
+    const silver = trip.segments[0]!.places[1]!;
+    silver.coord = { lat: 35.75, lng: 139.7671 };
+    const c3 = byCode(runChecks(trip), 'C3');
+    expect(
+      c3.some((r) => r.severity === 'warning' && r.message.includes('超過參考半徑 2.5 km')),
+    ).toBe(true);
+    expect(withSeverity(c3, 'error')).toEqual([]);
+  });
+
+  it('半徑 null（不限）時，遠處景點不報 C3 距離警告', () => {
     const trip = makeTrip();
     const silver = trip.segments[0]!.places[1]!;
     silver.coord = { lat: 35.75, lng: 139.7671 };
     const c3 = byCode(runChecks(trip), 'C3');
-    expect(c3.some((r) => r.severity === 'error' && r.message.includes('超過上限 2.5 km'))).toBe(true);
+    expect(c3.filter((r) => r.message.includes('參考半徑'))).toEqual([]);
   });
 
   it('調整段半徑後以新半徑判定', () => {
     const trip = makeTrip();
+    trip.segments[0]!.placeRadiusKm = 2.5;
     const silver = trip.segments[0]!.places[1]!;
     silver.coord = { lat: 35.705, lng: 139.7671 };
-    expect(byCode(runChecks(trip), 'C3').some((r) => r.severity === 'error')).toBe(true);
+    expect(byCode(runChecks(trip), 'C3').some((r) => r.severity === 'warning')).toBe(true);
 
     trip.segments[0]!.placeRadiusKm = 5;
-    expect(byCode(runChecks(trip), 'C3').some((r) => r.severity === 'error')).toBe(false);
+    expect(byCode(runChecks(trip), 'C3').some((r) => r.severity === 'warning')).toBe(false);
   });
 
   it('必去景點未分配 → 警告', () => {
@@ -379,7 +392,8 @@ describe('C3 景點距離範圍', () => {
   it('當日往返日改以中心點與獨立半徑檢查', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;
-    addDayTrip(trip, '2026-04-02');
+    const dayTrip = addDayTrip(trip, '2026-04-02');
+    dayTrip.radiusKm = 3;
     const near = createPlace({
       segmentId: seg.id,
       name: '鎌倉大佛',
@@ -404,11 +418,31 @@ describe('C3 景點距離範圍', () => {
       c3.some(
         (r) =>
           r.placeId === far.id &&
-          r.severity === 'error' &&
+          r.severity === 'warning' &&
           r.message.includes('當日往返中心') &&
           r.message.includes('3 km'),
       ),
     ).toBe(true);
+  });
+
+  it('當日往返日半徑 null 不 fallback 段半徑（不限）', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.placeRadiusKm = 2.5;
+    const dayTrip = addDayTrip(trip, '2026-04-02');
+    dayTrip.radiusKm = null;
+    seg.places.push(
+      createPlace({
+        segmentId: seg.id,
+        name: '遠點',
+        coord: { lat: 35.0, lng: 135.0 },
+        assignedDate: '2026-04-02',
+        order: 1,
+        stayMinutes: 30,
+      }),
+    );
+    const c3 = byCode(runChecks(trip), 'C3');
+    expect(c3.some((r) => r.message.includes('參考半徑'))).toBe(false);
   });
 
   it('當日往返日日期不在段排程日內 → 錯誤', () => {
@@ -418,17 +452,26 @@ describe('C3 景點距離範圍', () => {
     expect(c3.some((r) => r.severity === 'error' && r.message.includes('當日往返日'))).toBe(true);
   });
 
-  it('缺少住宿座標時無法檢查距離 → 警告', () => {
+  it('缺少住宿座標（有設定半徑）時無法檢查距離 → 警告', () => {
     const trip = makeTrip();
+    trip.segments[0]!.placeRadiusKm = 2.5;
     trip.segments[0]!.lodging = null;
     const c3 = byCode(runChecks(trip), 'C3');
     expect(c3.some((r) => r.severity === 'warning' && r.message.includes('缺少住宿座標'))).toBe(true);
+  });
+
+  it('半徑 null（不限）時，缺少住宿座標不報 C3 距離警告', () => {
+    const trip = makeTrip();
+    trip.segments[0]!.lodging = null;
+    const c3 = byCode(runChecks(trip), 'C3');
+    expect(c3.some((r) => r.message.includes('缺少住宿座標'))).toBe(false);
   });
 
   it('當日往返中心座標無效 → 警告，不退回住宿座標', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;
     const dayTrip = addDayTrip(trip, '2026-04-02');
+    dayTrip.radiusKm = 3;
     dayTrip.centerCoord = { lat: 999, lng: 0 };
     const place = createPlace({
       segmentId: seg.id,

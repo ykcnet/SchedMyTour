@@ -12,7 +12,7 @@ export interface SkeletonSegmentInput {
   endDate: string;
   timezone: string;
   lodgingBudgetPerNight: Money | null;
-  placeRadiusKm: number;
+  placeRadiusKm: number | null;
 }
 
 export interface SkeletonInput {

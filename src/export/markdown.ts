@@ -64,7 +64,9 @@ export function buildMarkdown(trip: Trip): string {
           ? `，來回交通 ${day.dayTrip.roundTripMinutes} 分鐘`
           : '';
       lines.push(
-        `- 當日往返：${day.dayTrip.centerName}（${DAYTRIP_MODE_LABELS[day.dayTrip.mode]}，半徑 ${day.dayTrip.radiusKm} km${roundTrip}）`,
+        `- 當日往返：${day.dayTrip.centerName}（${DAYTRIP_MODE_LABELS[day.dayTrip.mode]}，半徑 ${
+          day.dayTrip.radiusKm == null ? '不限' : `${day.dayTrip.radiusKm} km`
+        }${roundTrip}）`,
       );
     }
     if (day.places.length === 0) {

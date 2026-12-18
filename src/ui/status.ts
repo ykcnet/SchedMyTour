@@ -38,8 +38,7 @@ function skeletonFieldsValid(trip: Trip): boolean {
       isValidLocalDate(s.endDate) &&
       s.startDate < s.endDate &&
       isValidTimeZone(s.timezone) &&
-      Number.isFinite(s.placeRadiusKm) &&
-      s.placeRadiusKm > 0,
+      (s.placeRadiusKm === null || (Number.isFinite(s.placeRadiusKm) && s.placeRadiusKm > 0)),
   );
 }
 

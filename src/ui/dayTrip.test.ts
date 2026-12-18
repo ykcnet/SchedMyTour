@@ -59,6 +59,14 @@ describe('當日往返日設定', () => {
     });
   });
 
+  it('半徑留空存為 null（不限）', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const updated = buildDayTripUpsert(trip, seg.id, inputOf({ radiusKm: '' }));
+    expect(updated.segments[0]!.dayTrips[0]!.radiusKm).toBeNull();
+    expect(validateExportFile(buildExportFile([updated])).ok).toBe(true);
+  });
+
   it('拒絕重複日期、段外日期與無效欄位', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;
@@ -70,6 +78,7 @@ describe('當日往返日設定', () => {
     expect(() => buildDayTripUpsert(trip, seg.id, inputOf({ centerLat: '91' }))).toThrow('緯度');
     expect(() => buildDayTripUpsert(trip, seg.id, inputOf({ centerLng: 'abc' }))).toThrow('座標');
     expect(() => buildDayTripUpsert(trip, seg.id, inputOf({ radiusKm: '0' }))).toThrow('半徑');
+    expect(() => buildDayTripUpsert(trip, seg.id, inputOf({ radiusKm: 'abc' }))).toThrow('半徑');
     expect(() => buildDayTripUpsert(trip, seg.id, inputOf({ roundTripMinutes: '-1' }))).toThrow('來回交通時間');
     expect(() =>
       buildDayTripUpsert(trip, seg.id, inputOf({ mode: 'plane' as unknown as DayTripFormInput['mode'] })),

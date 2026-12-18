@@ -13,8 +13,6 @@ import type {
   Trip,
 } from './types';
 
-export const DEFAULT_PLACE_RADIUS_KM = 2.5;
-export const DEFAULT_DAYTRIP_RADIUS_KM = 3.0;
 export const DEFAULT_DAILY_MAX_MINUTES = 600;
 export const DEFAULT_DAY_START_TIME = '09:00';
 
@@ -64,7 +62,7 @@ export interface SegmentInit {
   startDate: LocalDate;
   endDate: LocalDate;
   timezone: string;
-  placeRadiusKm?: number;
+  placeRadiusKm?: number | null;
   lodgingBudgetPerNight?: Money | null;
 }
 
@@ -76,7 +74,8 @@ export function createSegment(init: SegmentInit): Segment {
     endDate: init.endDate,
     timezone: init.timezone,
     lodgingBudgetPerNight: init.lodgingBudgetPerNight ?? null,
-    placeRadiusKm: init.placeRadiusKm ?? DEFAULT_PLACE_RADIUS_KM,
+    // 只補 null 預設；0／NaN 等無效值由 validate 擋下，不在此靜默修正
+    placeRadiusKm: init.placeRadiusKm ?? null,
     lodging: null,
     places: [],
     dayTrips: [],
@@ -135,7 +134,7 @@ export interface DayTripInit {
   mode: DayTripMode;
   centerName: string;
   centerCoord: Coord;
-  radiusKm?: number;
+  radiusKm?: number | null;
   roundTripMinutes?: number | null;
 }
 
@@ -147,7 +146,8 @@ export function createDayTrip(init: DayTripInit): DayTrip {
     mode: init.mode,
     centerName: init.centerName,
     centerCoord: init.centerCoord,
-    radiusKm: init.radiusKm ?? DEFAULT_DAYTRIP_RADIUS_KM,
+    // 只補 null 預設；0／NaN 等無效值由 validate 擋下，不在此靜默修正
+    radiusKm: init.radiusKm ?? null,
     roundTripMinutes: init.roundTripMinutes ?? null,
   };
 }

@@ -190,6 +190,20 @@ describe('骨架更新（4.10 編輯連動）', () => {
     expect(summary.removedTransfers).toBe(1);
     expect(updated.transfers[3]!.originName).toBe('大阪');
   });
+
+  it('段參考半徑 null 保留不限，舊值可由表單清為 null', () => {
+    const trip = makeTrip();
+    expect(trip.segments[0]!.placeRadiusKm).toBeNull();
+    const kept = buildSkeletonUpdate(trip, toInput(trip)).trip;
+    expect(kept.segments[0]!.placeRadiusKm).toBeNull();
+
+    const withRadius = structuredClone(trip);
+    withRadius.segments[0]!.placeRadiusKm = 2.5;
+    const cleared = toInput(withRadius);
+    cleared.segments[0]!.placeRadiusKm = null;
+    const result = buildSkeletonUpdate(withRadius, cleared).trip;
+    expect(result.segments[0]!.placeRadiusKm).toBeNull();
+  });
 });
 
 describe('骨架表單驗證', () => {

@@ -248,7 +248,9 @@ function validateDayTrip(value: unknown, path: string, add: AddError, segmentId:
   if (!isOneOf(value.mode, DAYTRIP_MODES)) add(`${path}.mode`, '必須是 hsr、train、bus、drive 或 other');
   if (!isNonEmptyString(value.centerName)) add(`${path}.centerName`, '必填');
   validateCoord(value.centerCoord, `${path}.centerCoord`, add);
-  if (!isPositiveNumber(value.radiusKm)) add(`${path}.radiusKm`, '必須是大於 0 的有限數字');
+  if (value.radiusKm !== null && !isPositiveNumber(value.radiusKm)) {
+    add(`${path}.radiusKm`, '必填（不限請填 null）；有值時必須是大於 0 的有限數字');
+  }
   if (
     value.roundTripMinutes !== undefined &&
     value.roundTripMinutes !== null &&
@@ -290,7 +292,9 @@ function validateSegment(
   ) {
     validateMoney(value.lodgingBudgetPerNight, `${path}.lodgingBudgetPerNight`, add);
   }
-  if (!isPositiveNumber(value.placeRadiusKm)) add(`${path}.placeRadiusKm`, '必須是大於 0 的有限數字');
+  if (value.placeRadiusKm !== null && !isPositiveNumber(value.placeRadiusKm)) {
+    add(`${path}.placeRadiusKm`, '必填（不限請填 null）；有值時必須是大於 0 的有限數字');
+  }
 
   if (value.lodging !== undefined && value.lodging !== null) {
     validateLodging(value.lodging, `${path}.lodging`, add, seen);

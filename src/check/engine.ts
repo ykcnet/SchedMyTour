@@ -13,9 +13,7 @@ import {
 } from '../model/dates';
 import {
   DEFAULT_DAILY_MAX_MINUTES,
-  DEFAULT_DAYTRIP_RADIUS_KM,
   DEFAULT_DAY_START_TIME,
-  DEFAULT_PLACE_RADIUS_KM,
 } from '../model/factories';
 import type {
   CheckResult,
@@ -391,8 +389,6 @@ function checkC3(trip: Trip): CheckResult[] {
       }
     }
 
-    const segRadius = isPositiveNumber(seg.placeRadiusKm) ? seg.placeRadiusKm : DEFAULT_PLACE_RADIUS_KM;
-
     for (const place of seg.places) {
       if (place.mustVisit && place.assignedDate === null) {
         out.push(
@@ -427,22 +423,27 @@ function checkC3(trip: Trip): CheckResult[] {
       }
 
       const dayTrip = dayTripByDate.get(assignedDate);
+
+      // 半徑為參考值：只有設定了正有限半徑才做距離比對；null（不限）時略過
+      const limit = dayTrip
+        ? (isPositiveNumber(dayTrip.radiusKm) ? dayTrip.radiusKm : null)
+        : (isPositiveNumber(seg.placeRadiusKm) ? seg.placeRadiusKm : null);
+      if (limit === null) continue;
+
       let center: Coord | null = null;
-      let limit = segRadius;
       let centerLabel = '';
-      if (dayTrip && !isValidCoord(dayTrip.centerCoord)) {
-        out.push(
-          warning('C3', 5, `當日往返中心「${dayTrip.centerName}」座標無效，無法檢查景點「${place.name}」的距離`, {
-            segmentId: seg.id,
-            placeId: place.id,
-            date: assignedDate,
-          }),
-        );
-        continue;
-      }
       if (dayTrip) {
+        if (!isValidCoord(dayTrip.centerCoord)) {
+          out.push(
+            warning('C3', 5, `當日往返中心「${dayTrip.centerName}」座標無效，無法檢查景點「${place.name}」的距離`, {
+              segmentId: seg.id,
+              placeId: place.id,
+              date: assignedDate,
+            }),
+          );
+          continue;
+        }
         center = dayTrip.centerCoord;
-        limit = isPositiveNumber(dayTrip.radiusKm) ? dayTrip.radiusKm : DEFAULT_DAYTRIP_RADIUS_KM;
         centerLabel = `當日往返中心「${dayTrip.centerName}」`;
       } else if (seg.lodging && isValidCoord(seg.lodging.coord)) {
         center = seg.lodging.coord;
@@ -463,10 +464,10 @@ function checkC3(trip: Trip): CheckResult[] {
       const distance = haversineKm(center, place.coord);
       if (distance > limit + 1e-9) {
         out.push(
-          error(
+          warning(
             'C3',
             5,
-            `景點「${place.name}」距離${centerLabel} ${distance.toFixed(1)} km，超過上限 ${limit} km`,
+            `景點「${place.name}」距${centerLabel}約 ${distance.toFixed(1)} km，超過參考半徑 ${limit} km（僅為提醒，可調整或清空參考半徑）`,
             { segmentId: seg.id, placeId: place.id, date: assignedDate },
           ),
         );

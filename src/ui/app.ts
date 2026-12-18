@@ -8,7 +8,6 @@ import {
   createTrip,
   DEFAULT_DAY_START_TIME,
   DEFAULT_DAILY_MAX_MINUTES,
-  DEFAULT_PLACE_RADIUS_KM,
   newId,
 } from '../model/factories';
 import { cloneTripWithNewIds } from '../model/nodes';
@@ -288,6 +287,11 @@ function uniqueCopyName(base: string, trips: Trip[]): string {
     if (!names.has(candidate)) return candidate;
   }
   return `${base}（複製 新）`;
+}
+
+/** 半徑顯示：null（不限）顯示「不限」，有值顯示 X km */
+function radiusText(km: number | null | undefined): string {
+  return km == null ? '不限' : `${km} km`;
 }
 
 export async function mountApp(root: HTMLElement, store: TripStore): Promise<void> {
@@ -2787,7 +2791,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'p',
           { class: 'meta' },
-          '每段的候選池、OSM 搜尋、匯入、地圖、每日分配與當日往返日。景點距離以住宿點（當日往返日改以中心點）為圓心檢查；可先按「套用分群建議」再手動微調。',
+          '每段的候選池、OSM 搜尋、匯入、地圖、每日分配與當日往返日。景點與住宿（當日往返日為中心）的直線距離僅供參考；可在步驟 2 選填參考半徑，超出只提醒。C7／C4 檢查維持。可先按「套用分群建議」再手動微調。',
         ),
         el(
           'div',
@@ -2964,7 +2968,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       el(
         'p',
         { class: 'meta' },
-        `排程日 ${segment.startDate} ～ ${segment.endDate}（退房日）・景點半徑 ${segment.placeRadiusKm} km・候選池 ${unassignedCount} 個`,
+        `排程日 ${segment.startDate} ～ ${segment.endDate}（退房日）・景點參考半徑 ${radiusText(segment.placeRadiusKm)}・候選池 ${unassignedCount} 個`,
       ),
     );
     children.push(
@@ -3078,7 +3082,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'p',
           { class: 'meta' },
-          `${DAYTRIP_MODE_LABELS[dayTrip.mode]}・中心半徑 ${dayTrip.radiusKm} km・來回交通 ${
+          `${DAYTRIP_MODE_LABELS[dayTrip.mode]}・中心參考半徑 ${radiusText(dayTrip.radiusKm)}・來回交通 ${
             dayTrip.roundTripMinutes !== null && dayTrip.roundTripMinutes !== undefined
               ? `${dayTrip.roundTripMinutes} 分鐘`
               : '未填'
@@ -3547,7 +3551,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             centerName: valueOf('dtCenterName'),
             centerLat: valueOf('dtCenterLat'),
             centerLng: valueOf('dtCenterLng'),
-            radiusKm: valueOf('dtRadiusKm') === '' ? '3' : valueOf('dtRadiusKm'),
+            radiusKm: valueOf('dtRadiusKm'),
             roundTripMinutes: valueOf('dtRoundTripMinutes'),
             notes: valueOf('dtNotes'),
           };
@@ -3614,13 +3618,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           }),
         ),
         field(
-          '當日往返半徑（km）',
-          numberInput('dtRadiusKm', editing ? String(editing.radiusKm) : '3', {
+          '當日往返參考半徑（km，留空＝不限）',
+          numberInput('dtRadiusKm', editing && editing.radiusKm != null ? String(editing.radiusKm) : '', {
             min: '0.1',
             step: '0.1',
-            required: true,
+            placeholder: '不限',
           }),
-          '預設 3 km；該天景點改以中心點為圓心檢查。',
+          '該天景點改以中心點為圓心檢查；留空表示不限，超出僅提醒。',
         ),
         field(
           '來回交通時間（分鐘，選填）',
@@ -3871,7 +3875,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           el(
             'p',
             { class: 'meta' },
-            `當日往返：${day.dayTrip.centerName}（${DAYTRIP_MODE_LABELS[day.dayTrip.mode]}，半徑 ${day.dayTrip.radiusKm} km${
+            `當日往返：${day.dayTrip.centerName}（${DAYTRIP_MODE_LABELS[day.dayTrip.mode]}，半徑 ${radiusText(day.dayTrip.radiusKm)}${
               typeof day.dayTrip.roundTripMinutes === 'number'
                 ? `，來回交通 ${day.dayTrip.roundTripMinutes} 分鐘`
                 : ''
@@ -4224,8 +4228,15 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           ),
           field('上限幣別', textInput('segBudgetCurrency', values.budgetCurrency, { maxlength: 3 })),
           field(
-            '景點半徑（km）',
-            el('input', { type: 'number', name: 'segRadius', value: values.radius, min: '0.1', step: '0.1' }),
+            '景點參考半徑（km，留空＝不限）',
+            el('input', {
+              type: 'number',
+              name: 'segRadius',
+              value: values.radius,
+              min: '0.1',
+              step: '0.1',
+              placeholder: '不限',
+            }),
           ),
         ),
       );
@@ -4240,7 +4251,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           timezone: seg.timezone,
           budgetAmount: seg.lodgingBudgetPerNight ? String(seg.lodgingBudgetPerNight.amount) : '',
           budgetCurrency: seg.lodgingBudgetPerNight?.currency ?? trip.primaryCurrency,
-          radius: String(seg.placeRadiusKm),
+          radius: seg.placeRadiusKm == null ? '' : String(seg.placeRadiusKm),
         }),
       );
     }
@@ -4270,7 +4281,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         timezone,
         budgetAmount: '',
         budgetCurrency: trip.primaryCurrency,
-        radius: String(DEFAULT_PLACE_RADIUS_KM),
+        radius: '',
       };
     };
 
@@ -4330,7 +4341,16 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                 lodgingBudgetPerNight = { amount, currency };
               }
             }
-            const radius = Number(cardValue('segRadius'));
+            const radiusRaw = cardValue('segRadius');
+            let placeRadiusKm: number | null = null;
+            if (radiusRaw !== '') {
+              const radius = Number(radiusRaw);
+              if (!Number.isFinite(radius) || radius <= 0) {
+                errors.push(`段「${cardValue('segDest') || '未命名'}」的景點參考半徑必須是大於 0 的數字（留空表示不限）`);
+              } else {
+                placeRadiusKm = radius;
+              }
+            }
             segments.push({
               id: card.dataset.segmentId ?? newId(),
               destinationName: cardValue('segDest'),
@@ -4338,7 +4358,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               endDate: cardValue('segEnd'),
               timezone: cardValue('segTimezone'),
               lodgingBudgetPerNight,
-              placeRadiusKm: radius,
+              placeRadiusKm,
             });
           }
 

@@ -24,6 +24,59 @@ describe('JSON 匯入驗證', () => {
     if (result.ok) expect(result.file.trips).toEqual([trip]);
   });
 
+  it('參考半徑可為 null（不限）或正數；0／負數無效', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.placeRadiusKm = null;
+    seg.dayTrips.push(
+      createDayTrip({
+        segmentId: seg.id,
+        date: '2026-04-02',
+        mode: 'train',
+        centerName: '橫濱站',
+        centerCoord: { lat: 35.4657, lng: 139.6223 },
+        radiusKm: null,
+      }),
+    );
+    expect(errorsOf(exportOf(trip))).toEqual([]);
+
+    seg.placeRadiusKm = 0;
+    expect(errorsOf(exportOf(trip)).join('\n')).toContain('placeRadiusKm');
+    seg.placeRadiusKm = null;
+
+    seg.dayTrips[0]!.radiusKm = -1;
+    expect(errorsOf(exportOf(trip)).join('\n')).toContain('radiusKm');
+  });
+
+  it('缺少參考半徑欄位會被擋；舊格式數字半徑仍合法', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.placeRadiusKm = 2.5;
+    seg.dayTrips.push(
+      createDayTrip({
+        segmentId: seg.id,
+        date: '2026-04-03',
+        mode: 'train',
+        centerName: '橫濱站',
+        centerCoord: { lat: 35.4657, lng: 139.6223 },
+        radiusKm: 3,
+      }),
+    );
+    expect(errorsOf(exportOf(trip))).toEqual([]);
+
+    const missingSegment = JSON.parse(JSON.stringify(exportOf(trip))) as {
+      trips: Array<{ segments: Array<Record<string, unknown>> }>;
+    };
+    delete missingSegment.trips[0]!.segments[0]!.placeRadiusKm;
+    expect(errorsOf(missingSegment).join('\n')).toContain('placeRadiusKm');
+
+    const missingDayTrip = JSON.parse(JSON.stringify(exportOf(trip))) as {
+      trips: Array<{ segments: Array<{ dayTrips: Array<Record<string, unknown>> }> }>;
+    };
+    delete missingDayTrip.trips[0]!.segments[0]!.dayTrips[0]!.radiusKm;
+    expect(errorsOf(missingDayTrip).join('\n')).toContain('radiusKm');
+  });
+
   it('非 JSON 或非物件內容被拒絕', () => {
     expect(parseExportJson('{oops').ok).toBe(false);
     expect(validateExportFile([]).ok).toBe(false);

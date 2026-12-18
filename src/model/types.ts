@@ -95,7 +95,8 @@ export interface DayTrip {
   mode: DayTripMode;
   centerName: string;
   centerCoord: Coord;
-  radiusKm: number;
+  /** 參考半徑（km）；null 表示不限 */
+  radiusKm: number | null;
   roundTripMinutes?: number | null;
   notes?: string;
 }
@@ -107,7 +108,8 @@ export interface Segment {
   endDate: LocalDate;
   timezone: string;
   lodgingBudgetPerNight?: Money | null;
-  placeRadiusKm: number;
+  /** 景點參考半徑（km）；null 表示不限 */
+  placeRadiusKm: number | null;
   lodging: Lodging | null;
   places: Place[];
   dayTrips: DayTrip[];

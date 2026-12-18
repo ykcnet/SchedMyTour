@@ -68,7 +68,10 @@ describe('Markdown 行程檔輸出', () => {
       }),
     );
     const withDayTrip = buildMarkdown(trip);
-    expect(withDayTrip).toContain('- 當日往返：鎌倉站（火車，半徑 3 km，來回交通 120 分鐘）');
+    expect(withDayTrip).toContain('- 當日往返：鎌倉站（火車，半徑 不限，來回交通 120 分鐘）');
+
+    seg.dayTrips[0]!.radiusKm = 3;
+    expect(buildMarkdown(trip)).toContain('- 當日往返：鎌倉站（火車，半徑 3 km，來回交通 120 分鐘）');
   });
 
   it('草稿 Transfer 標示未選；無城市間交通與無段行程仍可輸出', () => {

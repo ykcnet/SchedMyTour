@@ -63,9 +63,14 @@ export function buildDayTripUpsert(
   if (lat < -90 || lat > 90) throw new Error('緯度必須介於 -90 到 90');
   if (lng < -180 || lng > 180) throw new Error('經度必須介於 -180 到 180');
 
-  const radius = Number(input.radiusKm);
-  if (clean(input.radiusKm) === '' || !Number.isFinite(radius) || radius <= 0) {
-    throw new Error('當日往返半徑必須是大於 0 的數字');
+  const radiusText = clean(input.radiusKm);
+  let radiusKm: number | null = null;
+  if (radiusText !== '') {
+    const radius = Number(radiusText);
+    if (!Number.isFinite(radius) || radius <= 0) {
+      throw new Error('當日往返半徑必須是大於 0 的數字（留空表示不限）');
+    }
+    radiusKm = radius;
   }
 
   let roundTripMinutes: number | null = null;
@@ -85,7 +90,7 @@ export function buildDayTripUpsert(
     mode: input.mode,
     centerName,
     centerCoord: { lat, lng },
-    radiusKm: radius,
+    radiusKm,
     roundTripMinutes,
     notes: clean(input.notes),
   };
