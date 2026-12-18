@@ -270,6 +270,91 @@ export function applyTagsToPlaces(
   return { trip: updated, changed };
 }
 
+/**
+ * 批次把景點分配到指定日期（date 非 null：接在該日既有景點後，順序沿用 segment.places 原順序）
+ * 或移回候選池（date = null）；只 clone 不 mutate 輸入，changed 為實際改變日期或順序的景點數。
+ */
+export function assignPlacesToDate(
+  trip: Trip,
+  placeIds: string[],
+  date: LocalDate | null,
+  now: Date = new Date(),
+): { trip: Trip; changed: number } {
+  const ids = [...new Set(placeIds)];
+  const updated = structuredClone(trip);
+  if (ids.length === 0) return { trip: updated, changed: 0 };
+  const allIds = new Set(updated.segments.flatMap((s) => s.places.map((p) => p.id)));
+  for (const id of ids) {
+    if (!allIds.has(id)) throw new Error('找不到景點');
+  }
+  const idSet = new Set(ids);
+  let changed = 0;
+
+  for (const segment of updated.segments) {
+    const selected = segment.places.filter((p) => idSet.has(p.id));
+    if (selected.length === 0) continue;
+    if (date !== null) {
+      const days = scheduleDates(segment.startDate, segment.endDate);
+      if (!days.includes(date)) throw new Error('日期不在該段排程日內');
+    }
+    const before = new Map(
+      selected.map((p) => [p.id, { assignedDate: p.assignedDate, order: p.order }] as const),
+    );
+    if (date === null) {
+      for (const place of selected) {
+        place.assignedDate = null;
+        place.order = null;
+      }
+    } else {
+      const kept = segment.places
+        .filter((p) => !idSet.has(p.id) && p.assignedDate === date)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      let nextOrder = kept.reduce((max, p) => Math.max(max, p.order ?? 0), 0) + 1;
+      for (const place of selected) {
+        place.assignedDate = date;
+        place.order = nextOrder;
+        nextOrder++;
+      }
+    }
+    normalizeOrders(segment.places);
+    for (const place of selected) {
+      const old = before.get(place.id)!;
+      if (old.assignedDate !== place.assignedDate || old.order !== place.order) changed++;
+    }
+  }
+
+  if (changed > 0) updated.updatedAt = now.toISOString();
+  return { trip: updated, changed };
+}
+
+/** 批次刪除景點；任一 id 不存在拋錯，只 clone 不 mutate 輸入，回傳實際刪除數量 */
+export function removePlaces(
+  trip: Trip,
+  placeIds: string[],
+  now: Date = new Date(),
+): { trip: Trip; removed: number } {
+  const ids = [...new Set(placeIds)];
+  const updated = structuredClone(trip);
+  if (ids.length === 0) return { trip: updated, removed: 0 };
+  const idSet = new Set(ids);
+  const allIds = new Set(updated.segments.flatMap((s) => s.places.map((p) => p.id)));
+  for (const id of ids) {
+    if (!allIds.has(id)) throw new Error('找不到景點');
+  }
+  let removed = 0;
+  for (const segment of updated.segments) {
+    const beforeLength = segment.places.length;
+    if (beforeLength === 0) continue;
+    segment.places = segment.places.filter((p) => !idSet.has(p.id));
+    if (segment.places.length !== beforeLength) {
+      removed += beforeLength - segment.places.length;
+      normalizeOrders(segment.places);
+    }
+  }
+  if (removed > 0) updated.updatedAt = now.toISOString();
+  return { trip: updated, removed };
+}
+
 /** 刪除景點並重排同一天順序 */
 export function removePlace(trip: Trip, placeId: string, now: Date = new Date()): Trip {
   const updated = structuredClone(trip);

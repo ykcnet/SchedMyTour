@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：景點標籤批次編輯已上線（`3f6882a`，v0.2.0・版本序 37）；前次：PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；2026-12-18 本地未提交：標籤延伸到步驟 8 總覽與 Markdown 輸出；網站：https://ykcnet.github.io/SchedMyTour/
+> 最新功能：標籤延伸到步驟 8 總覽與 Markdown 輸出已上線（`b76ccd4`，v0.2.0・版本序 38）；前次：標籤批次編輯（`3f6882a`，版本序 37）；2026-12-18 本地未提交：候選池批次操作（分配日期／移回／刪除）；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -206,6 +206,14 @@
   - critic 修正：標籤統計與篩選改以 `buildItineraryDays` 實際列出的景點為準（孤兒景點不計）；總覽景點列「★必去」移到標籤 chips 前保持同行；列印時加 `.print-only` 註記「列印內容僅含「X」標籤的景點」。
   - 測試：29 files、342 tests passed；`tsc`、`build`、`smoke` 通過。
 
+- [已做] **候選池批次操作（批次分配／移回候選池／刪除）（2026-12-18，未 commit／部署）**：
+  - `src/ui/places.ts`：新增 `assignPlacesToDate(trip, placeIds, date | null, now?)`：批次設定 `assignedDate`／`order`（非 null 時先保留該日未選景點，再依 segment.places 原順序接在後面，最後 `normalizeOrders`；null 時清空日期與 order 並重編原日期）；無效日期（不在該段排程日內）／不存在的 id 拋錯；空 placeIds 回 changed 0；只有日期或 order 實際改變的景點計入 changed，changed>0 才更新 updatedAt；不 mutate 輸入。`removePlaces(trip, placeIds, now?)`：批次刪除多段景點、重編受影響日期 order、回 `{ trip, removed }`、缺 id 拋錯、null 不變更。
+  - `src/ui/app.ts`：批次列在標籤操作下加第二列 `.batch-actions-row`：`select[name="batchAssignDate"]`（批次分配到…＋各排程日，change 即套用）、`移回候選池`、`刪除所選`（`window.confirm` 顯示數量與前 6 個名稱摘要）；`handleBatchAssign`／`handleBatchMoveToPool`／`handleBatchDelete` 呼叫純函式，成功 `saveTripUpdate` 並清空該段 selections/batchTagTexts，無變更顯示 notice 不存檔，錯誤顯示 banner；aria-label 說明作用於已選景點。
+  - `src/styles.css`：`.batch-actions-row`、`.batch-assign-select`。
+  - `src/ui/places.test.ts`：新增 6 tests（批次分配到空日跨日＋候選池、接到既有日／原位 no-op、目標日中間景點被移到尾端且 changed=1、移回候選池／已在池 no-op、無效日期與缺 id 錯誤、批次刪除跨日＋候選池與 order 重編）。
+  - `scripts/smoke.mjs`：新增「上野公園」→ 勾選 → 批次分配到 2026-04-02 → 確認出現在該日 → 再勾選移回候選池 → 再勾選刪除（accept confirm）→ 確認消失；不影響後續步驟 8 的標籤 counts。
+  - 測試：29 files、348 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新部署 `e1b9db8`（v0.2.0・版本序 36，PWA 圖示與頁面預覽 meta）；版本序隨每次提交自動 +1。
@@ -262,7 +270,7 @@ M:\dev\projects\schedmytour
 
 ## 最新測試與部署證據（2026-12-18）
 
-- [證據] `npx vitest run`：29 files、342 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9＋批次標籤 8 tests）。
+- [證據] `npx vitest run`：29 files、348 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9＋批次標籤 8＋批次候選池 6 tests）。
 - [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、景點拖曳排序、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
 - [證據] Android 實機（2026-12-18，adb＋CDP，已安裝 WebAPK）：版本 `v0.2.0 #32`、footer `commit fa2cde2`；正常重新載入後 SW `controller=true`、active=activated、無 waiting、cache 含 `schedmytour-shell-0.2.0-32-fa2cde2`；香港五日遊保留 27 個景點；步驟 7 顯示 C7 2 則（2027-02-05 估計市區交通 243 分佔 41%、住宿→昂坪 25.5 km 約 86 分）、C8 0 則（使用者已以加地區後綴名稱修正座標）、C3 20 則（2.5 km 半徑與香港市區距離）；步驟 5 摘要「20 錯誤、2 警告」與跳轉按鈕正常；console／page error 0。

@@ -636,6 +636,22 @@ textarea {
   border-radius: 8px;
 }
 
+.batch-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 1 100%;
+}
+
+.batch-assign-select {
+  width: auto;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.85rem;
+}
+
 @media print {
   .place-select,
   .batch-tag-bar,

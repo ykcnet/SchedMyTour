@@ -399,6 +399,33 @@ try {
     }
   }
 
+  log('步驟 5：批次候選池操作（分配日期／移回／刪除）');
+  await placeCard.getByRole('button', { name: '新增景點', exact: true }).click();
+  form = page.locator('[data-place-form]');
+  await form.locator('[name="name"]').fill('上野公園');
+  await form.locator('[name="lat"]').fill('35.7141');
+  await form.locator('[name="lng"]').fill('139.7744');
+  await form.getByRole('button', { name: '新增景點' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已新增景點「上野公園」")');
+  await page.getByRole('checkbox', { name: /選取 上野公園/ }).check();
+  await page.waitForSelector('.batch-tag-bar:has-text("已選取 1 個景點")');
+  await page.locator('.batch-tag-bar select[name="batchAssignDate"]').selectOption('2026-04-02');
+  await page.waitForSelector('.banner-ok:has-text("已將 1 個景點分配到 2026-04-02")');
+  await page.locator('[data-day-date="2026-04-02"] .assigned-item').filter({ hasText: '上野公園' }).waitFor();
+  await page.locator('[data-day-date="2026-04-02"]').getByRole('checkbox', { name: /選取 上野公園/ }).check();
+  await page.waitForSelector('.batch-tag-bar:has-text("已選取 1 個景點")');
+  await page.locator('.batch-tag-bar').getByRole('button', { name: '移回候選池' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已將 1 個景點移回候選池")');
+  await page.locator('.pool-item').filter({ hasText: '上野公園' }).waitFor();
+  await page.locator('.pool-item').filter({ hasText: '上野公園' }).getByRole('checkbox').check();
+  await page.waitForSelector('.batch-tag-bar:has-text("已選取 1 個景點")');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.locator('.batch-tag-bar').getByRole('button', { name: '刪除所選' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已刪除 1 個景點")');
+  if ((await page.locator('.pool-item').filter({ hasText: '上野公園' }).count()) !== 0) {
+    throw new Error('批次刪除後景點仍存在');
+  }
+
   log('步驟 6：檢查市區交通路段');
   await navTo('市區交通');
   await page.waitForSelector('h2:has-text("步驟 6：市區交通")');

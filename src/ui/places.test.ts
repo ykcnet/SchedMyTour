@@ -6,6 +6,7 @@ import { makeTrip } from '../test/fixtures';
 import {
   applyAssignmentSuggestion,
   applyTagsToPlaces,
+  assignPlacesToDate,
   buildPlaceUpsert,
   distanceToAnchor,
   formatOpeningHoursText,
@@ -13,6 +14,7 @@ import {
   movePlaceToPosition,
   parseOpeningHoursText,
   removePlace,
+  removePlaces,
   reorderPlace,
   suggestDayForPlace,
   type PlaceFormInput,
@@ -612,5 +614,130 @@ describe('景點標籤批次編輯', () => {
     const removed = applyTagsToPlaces(trip, [ginza.id], '購物', 'remove');
     expect(removed.changed).toBe(1);
     expect(removed.trip.segments[0]!.places.find((p) => p.id === ginza.id)!.tags).toEqual(['美食']);
+  });
+});
+
+describe('批次候選池操作（分配／移回／刪除）', () => {
+  function addPoolPlace(trip: ReturnType<typeof makeTrip>, name: string) {
+    const seg = trip.segments[0]!;
+    const place = createPlace({ segmentId: seg.id, name, coord: { lat: 35.7, lng: 139.76 } });
+    seg.places.push(place);
+    return place;
+  }
+  const dayNames = (trip: ReturnType<typeof makeTrip>, date: string): string[] =>
+    trip.segments[0]!.places
+      .filter((p) => p.assignedDate === date)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((p) => p.name);
+  const dayOrders = (trip: ReturnType<typeof makeTrip>, date: string): number[] =>
+    trip.segments[0]!.places
+      .filter((p) => p.assignedDate === date)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((p) => p.order ?? 0);
+
+  it('批次分配到空日：跨日＋候選池一起移動、接在既有景點後並重編 order', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    const poolA = addPoolPlace(trip, '候選A');
+    const before = structuredClone(trip);
+    const { trip: updated, changed } = assignPlacesToDate(
+      trip,
+      [ginza.id, poolA.id],
+      '2026-04-02',
+      new Date('2026-05-01T00:00:00Z'),
+    );
+    expect(changed).toBe(2);
+    expect(dayNames(updated, '2026-04-02')).toEqual(['銀座', '候選A']);
+    expect(dayOrders(updated, '2026-04-02')).toEqual([1, 2]);
+    expect(dayNames(updated, '2026-04-01')).toEqual(['東京站']);
+    expect(updated.segments[0]!.places.find((p) => p.id === poolA.id)).toMatchObject({
+      assignedDate: '2026-04-02',
+      order: 2,
+    });
+    expect(updated.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(trip).toEqual(before);
+  });
+
+  it('批次分配到已有景點之日：接在後面；已在原位者 changed=0 不動 updatedAt', () => {
+    const trip = makeTrip();
+    const poolA = addPoolPlace(trip, '候選A');
+    const appended = assignPlacesToDate(trip, [poolA.id], '2026-04-01');
+    expect(appended.changed).toBe(1);
+    expect(dayNames(appended.trip, '2026-04-01')).toEqual(['東京站', '銀座', '候選A']);
+    expect(dayOrders(appended.trip, '2026-04-01')).toEqual([1, 2, 3]);
+
+    const ginza = trip.segments[0]!.places.find((p) => p.name === '銀座')!;
+    const unchanged = assignPlacesToDate(trip, [ginza.id], '2026-04-01');
+    expect(unchanged.changed).toBe(0);
+    expect(unchanged.trip.updatedAt).toBe(trip.updatedAt);
+    expect(dayNames(unchanged.trip, '2026-04-01')).toEqual(['東京站', '銀座']);
+  });
+
+  it('目標日中間的選取景點會被移到該日尾端並計入 changed', () => {
+    const trip = makeTrip();
+    const poolA = addPoolPlace(trip, '候選A');
+    const base = assignPlacesToDate(trip, [poolA.id], '2026-04-01').trip;
+    const ginza = base.segments[0]!.places.find((p) => p.name === '銀座')!;
+    const moved = assignPlacesToDate(base, [ginza.id], '2026-04-01', new Date('2026-05-01T00:00:00Z'));
+    expect(moved.changed).toBe(1);
+    expect(dayNames(moved.trip, '2026-04-01')).toEqual(['東京站', '候選A', '銀座']);
+    expect(dayOrders(moved.trip, '2026-04-01')).toEqual([1, 2, 3]);
+    expect(moved.trip.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+  });
+
+  it('批次移回候選池：清空日期與 order、來源日重編；已在候選池 changed=0', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const tokyo = seg.places.find((p) => p.name === '東京站')!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    const before = structuredClone(trip);
+    const { trip: updated, changed } = assignPlacesToDate(trip, [tokyo.id, ginza.id], null);
+    expect(changed).toBe(2);
+    expect(dayNames(updated, '2026-04-01')).toEqual([]);
+    for (const id of [tokyo.id, ginza.id]) {
+      expect(updated.segments[0]!.places.find((p) => p.id === id)).toMatchObject({
+        assignedDate: null,
+        order: null,
+      });
+    }
+    expect(trip).toEqual(before);
+
+    const again = assignPlacesToDate(updated, [ginza.id], null);
+    expect(again.changed).toBe(0);
+    expect(again.trip.updatedAt).toBe(updated.updatedAt);
+  });
+
+  it('批次分配：無效日期／不存在 id 拋錯、空 placeIds 回 changed=0', () => {
+    const trip = makeTrip();
+    const id = trip.segments[0]!.places[0]!.id;
+    expect(() => assignPlacesToDate(trip, [id], '2026-04-05')).toThrow('日期不在該段排程日內');
+    expect(() => assignPlacesToDate(trip, ['missing'], '2026-04-01')).toThrow('找不到景點');
+    expect(() => assignPlacesToDate(trip, [id, 'missing'], null)).toThrow('找不到景點');
+    const empty = assignPlacesToDate(trip, [], '2026-04-01');
+    expect(empty.changed).toBe(0);
+  });
+
+  it('批次刪除：跨日＋候選池一起刪、重編剩餘 order、缺 id 拋錯、不 mutate 輸入', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const tokyo = seg.places.find((p) => p.name === '東京站')!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    const poolA = addPoolPlace(trip, '候選A');
+    const before = structuredClone(trip);
+    const { trip: updated, removed } = removePlaces(
+      trip,
+      [tokyo.id, poolA.id],
+      new Date('2026-06-01T00:00:00Z'),
+    );
+    expect(removed).toBe(2);
+    expect(updated.segments[0]!.places.map((p) => p.name)).toEqual(['銀座']);
+    expect(dayOrders(updated, '2026-04-01')).toEqual([1]);
+    expect(updated.updatedAt).toBe('2026-06-01T00:00:00.000Z');
+    expect(trip).toEqual(before);
+    expect(() => removePlaces(trip, [ginza.id, 'missing'])).toThrow('找不到景點');
+    const none = removePlaces(trip, []);
+    expect(none.removed).toBe(0);
+    expect(none.trip.updatedAt).toBe(trip.updatedAt);
   });
 });

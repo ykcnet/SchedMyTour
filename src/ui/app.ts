@@ -102,6 +102,7 @@ import { buildLodgingSearchLinks } from './lodgingLinks';
 import {
   applyAssignmentSuggestion,
   applyTagsToPlaces,
+  assignPlacesToDate,
   buildPlaceUpsert,
   dayAnchor,
   distanceToAnchor,
@@ -109,6 +110,7 @@ import {
   movePlaceToDay,
   movePlaceToPosition,
   removePlace,
+  removePlaces,
   reorderPlace,
   suggestDayForPlace,
   weekdayLabel,
@@ -3197,16 +3199,140 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       },
       '清除選取',
     );
+    const dates = scheduleDates(segment.startDate, segment.endDate);
+    const assignSelect = el(
+      'select',
+      {
+        name: 'batchAssignDate',
+        class: 'batch-assign-select',
+        'aria-label': '批次分配所選景點到日期',
+        onchange: (ev) => {
+          const date = (ev.target as HTMLSelectElement).value;
+          if (date !== '') void handleBatchAssign(segment.id, date);
+        },
+      },
+      el('option', { value: '', selected: true }, '批次分配到…'),
+      ...dates.map((date) =>
+        el(
+          'option',
+          { value: date },
+          `${date}（週${weekdayLabel(date)}）${segment.dayTrips.some((d) => d.date === date) ? ' 當日往返' : ''}`,
+        ),
+      ),
+    );
+    const secondary = (label: string, ariaLabel: string, onclick: () => void): HTMLElement =>
+      el('button', { type: 'button', class: 'btn btn-sm', 'aria-label': ariaLabel, onclick }, label);
     return el(
       'div',
-      { class: 'batch-tag-bar', role: 'group', 'aria-label': '批次標籤編輯' },
+      { class: 'batch-tag-bar', role: 'group', 'aria-label': '批次編輯已選景點' },
       el('span', { class: 'batch-count' }, `已選取 ${selectedIds.size} 個景點`),
       input,
       el('datalist', { id: datalistId }, ...COMMON_PLACE_TAGS.map((tag) => el('option', { value: tag })), ...customTags.map((tag) => el('option', { value: tag }))),
-      action('加入標籤', 'add'),
-      action('移除標籤', 'remove'),
-      clear,
+      el(
+        'div',
+        { class: 'batch-actions-row' },
+        action('加入標籤', 'add'),
+        action('移除標籤', 'remove'),
+        clear,
+      ),
+      el(
+        'div',
+        { class: 'batch-actions-row' },
+        assignSelect,
+        secondary('移回候選池', '移回候選池（作用於已選取景點）', () => void handleBatchMoveToPool(segment.id)),
+        secondary('刪除所選', '刪除所選景點', () => void handleBatchDelete(segment.id)),
+      ),
     );
+  }
+
+  async function handleBatchAssign(segmentId: string, date: string): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    const segment = trip.segments.find((s) => s.id === segmentId);
+    if (!segment) return;
+    const selected = validPlaceSelection(segment);
+    if (selected.length === 0) {
+      state.error = '請先選取景點';
+      render();
+      return;
+    }
+    try {
+      const { trip: updated, changed } = assignPlacesToDate(trip, selected, date);
+      if (changed > 0) {
+        await saveTripUpdate(updated, `已將 ${changed} 個景點分配到 ${date}`, () => {
+          state.placeSelections[segmentId] = [];
+          state.batchTagTexts[segmentId] = '';
+        });
+      } else {
+        state.error = null;
+        state.notice = `沒有變更（所選景點已在 ${date}）`;
+        render();
+      }
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  async function handleBatchMoveToPool(segmentId: string): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    const segment = trip.segments.find((s) => s.id === segmentId);
+    if (!segment) return;
+    const selected = validPlaceSelection(segment);
+    if (selected.length === 0) {
+      state.error = '請先選取景點';
+      render();
+      return;
+    }
+    try {
+      const { trip: updated, changed } = assignPlacesToDate(trip, selected, null);
+      if (changed > 0) {
+        await saveTripUpdate(updated, `已將 ${changed} 個景點移回候選池`, () => {
+          state.placeSelections[segmentId] = [];
+          state.batchTagTexts[segmentId] = '';
+        });
+      } else {
+        state.error = null;
+        state.notice = '沒有變更（所選景點已在候選池）';
+        render();
+      }
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
+  async function handleBatchDelete(segmentId: string): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    const segment = trip.segments.find((s) => s.id === segmentId);
+    if (!segment) return;
+    const selected = validPlaceSelection(segment);
+    if (selected.length === 0) {
+      state.error = '請先選取景點';
+      render();
+      return;
+    }
+    const names = selected.map((id) => segment.places.find((p) => p.id === id)?.name ?? '').filter(Boolean);
+    const preview = names.slice(0, 6).join('、') + (names.length > 6 ? '…' : '');
+    if (!window.confirm(`確定刪除所選 ${selected.length} 個景點？\n${preview}\n此動作無法復原。`)) return;
+    try {
+      const { trip: updated, removed } = removePlaces(trip, selected);
+      if (removed > 0) {
+        await saveTripUpdate(updated, `已刪除 ${removed} 個景點`, () => {
+          state.placeSelections[segmentId] = [];
+          state.batchTagTexts[segmentId] = '';
+        });
+      } else {
+        state.error = null;
+        state.notice = '沒有變更（沒有可刪除的景點）';
+        render();
+      }
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
   }
 
   async function handleBatchTag(segmentId: string, mode: 'add' | 'remove'): Promise<void> {
