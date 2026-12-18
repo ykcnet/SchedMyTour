@@ -140,6 +140,90 @@ describe('Google Maps 短連結展開', () => {
   });
 });
 
+describe('短連結展開失敗時的分享標題備援', () => {
+  const nameResolver = (place: { name: string; coord: { lat: number; lng: number }; notes: string }) =>
+    async (title: string) => (title === place.name ? place : null);
+
+  it('展開失敗＋有標題時以 nameResolver 建立景點，短連結不再留在 unparsed', async () => {
+    const fallback = {
+      name: '東京車站',
+      coord: { lat: 35.6812, lng: 139.7671 },
+      notes: '依分享標題定位：東京車站, 千代田区, 東京都, 日本',
+    };
+    const result = await parsePastedTextResolvingShortLinks(
+      'https://maps.app.goo.gl/9kvju9AKYRXAMW15A',
+      {
+        resolveShortLink: async () => null,
+        title: '東京車站',
+        nameResolver: nameResolver(fallback),
+      },
+    );
+    expect(result.places).toEqual([fallback]);
+    expect(result.unparsed).toEqual([]);
+  });
+
+  it('fallback 查無資料（回 null）或丟錯時維持 unparsed 提示', async () => {
+    const none = await parsePastedTextResolvingShortLinks('https://maps.app.goo.gl/x', {
+      resolveShortLink: async () => null,
+      title: '東京車站',
+      nameResolver: async () => null,
+    });
+    expect(none.places).toEqual([]);
+    expect(none.unparsed[0]).toContain('短連結無法自動展開');
+
+    const throws = await parsePastedTextResolvingShortLinks('https://maps.app.goo.gl/x', {
+      resolveShortLink: async () => null,
+      title: '東京車站',
+      nameResolver: async () => {
+        throw new Error('network');
+      },
+    });
+    expect(throws.places).toEqual([]);
+    expect(throws.unparsed[0]).toContain('短連結無法自動展開');
+  });
+
+  it('短連結成功展開時不呼叫 nameResolver', async () => {
+    let called = false;
+    const expanded =
+      'https://www.google.com/maps/place/%E6%B7%BA%E8%8D%89%E5%AF%BA/@35.7148,139.7967,17z';
+    const result = await parsePastedTextResolvingShortLinks('https://maps.app.goo.gl/ok', {
+      resolveShortLink: async () => expanded,
+      title: '淺草寺',
+      nameResolver: async () => {
+        called = true;
+        return { name: '淺草寺', coord: { lat: 35.7, lng: 139.7 } };
+      },
+    });
+    expect(called).toBe(false);
+    expect(result.places).toEqual([{ name: '淺草寺', coord: { lat: 35.7148, lng: 139.7967 } }]);
+    expect(result.unparsed).toEqual([]);
+  });
+
+  it('無 title 或無 nameResolver 時不呼叫備援，維持 unparsed', async () => {
+    let called = false;
+    const resolver = async (title: string) => {
+      called = true;
+      return { name: title, coord: { lat: 35.7, lng: 139.7 } };
+    };
+
+    const noTitle = await parsePastedTextResolvingShortLinks('https://maps.app.goo.gl/x', {
+      resolveShortLink: async () => null,
+      nameResolver: resolver,
+    });
+    expect(noTitle.places).toEqual([]);
+    expect(noTitle.unparsed[0]).toContain('短連結無法自動展開');
+
+    const noResolver = await parsePastedTextResolvingShortLinks('https://maps.app.goo.gl/x', {
+      resolveShortLink: async () => null,
+      title: '東京車站',
+    });
+    expect(noResolver.places).toEqual([]);
+    expect(noResolver.unparsed[0]).toContain('短連結無法自動展開');
+
+    expect(called).toBe(false);
+  });
+});
+
 describe('KML 解析', () => {
   it('Point → 景點；無 Point 或座標無效列為未解析', () => {
     const kml = `<?xml version="1.0"?>

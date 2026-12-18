@@ -89,6 +89,7 @@ import {
   parsePastedTextResolvingShortLinks,
   resolveMapsShortLink,
   type ParsedImport,
+  type ParsedPlace,
 } from './importPlaces';
 import { buildItineraryDays, googleMapsPlaceUrl } from './itinerary';
 import {
@@ -117,7 +118,7 @@ import {
   type PlaceFormInput,
 } from './places';
 import { buildSearchLinks, type SearchLink } from './searchLinks';
-import { sharedTextFromParams } from './shareTarget';
+import { sharedTextFromParams, sharedTitleFromParams } from './shareTarget';
 import {
   buildSkeletonUpdate,
   describeSummary,
@@ -197,6 +198,18 @@ function getNominatimClient(): ReturnType<typeof createNominatimClient> {
   return nominatimClientInstance;
 }
 
+/** 以分享標題查詢定位：用 Nominatim 搜尋，取第一名結果建立預覽景點（分享短連結展開失敗時的備援） */
+async function resolvePlaceBySharedTitle(title: string): Promise<ParsedPlace | null> {
+  const result = await getNominatimClient().search(title);
+  if (result.status !== 'ok' || result.results.length === 0) return null;
+  const first = result.results[0]!;
+  return {
+    name: title,
+    coord: first.coord,
+    notes: `依分享標題定位：${first.displayName}`,
+  };
+}
+
 let aiDraftStoreInstance: AiImportDraftStore | null | undefined;
 
 function getAiDraftStore(): AiImportDraftStore | null {
@@ -267,6 +280,8 @@ interface AppState {
   importErrors: string[];
   /** Web Share Target 收到、尚未匯入的文字 */
   sharedText: string | null;
+  /** Web Share Target 收到的分享標題（已清理；短連結展開失敗時用來定位） */
+  sharedTitle: string | null;
   /** 步驟 5 匯入面板 textarea 預填文字 */
   importDraftText: string;
   /** 步驟 5 每段景點標籤篩選（segmentId → 選取標籤，null＝全部）；不持久化 */
@@ -317,6 +332,7 @@ function radiusText(km: number | null | undefined): string {
 
 export async function mountApp(root: HTMLElement, store: TripStore): Promise<void> {
   const initialSharedText = sharedTextFromParams(window.location.search);
+  const initialSharedTitle = sharedTitleFromParams(window.location.search);
   if (initialSharedText !== '') {
     // 讀完即從網址移除分享參數，重新整理不會重複觸發
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
@@ -343,6 +359,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     importPending: null,
     importErrors: [],
     sharedText: initialSharedText !== '' ? initialSharedText : null,
+    sharedTitle: initialSharedTitle !== '' ? initialSharedTitle : null,
     importDraftText: '',
     placeTagFilters: {},
     placeSelections: {},
@@ -556,6 +573,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                 class: 'btn btn-ghost btn-sm',
                 onclick: () => {
                   state.sharedText = null;
+                  state.sharedTitle = null;
                   render();
                 },
               },
@@ -787,7 +805,9 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const trip = state.trips.find((t) => t.id === tripId);
     const shared = state.sharedText;
     if (!trip || !shared) return;
+    const sharedTitle = state.sharedTitle;
     state.sharedText = null;
+    state.sharedTitle = null;
     if (trip.segments.length === 0) {
       if (trip.startDate === trip.endDate) {
         state.activeTripId = trip.id;
@@ -820,6 +840,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     void (async () => {
       const parsed = await parsePastedTextResolvingShortLinks(shared, {
         resolveShortLink: (url) => resolveMapsShortLink(url),
+        title: sharedTitle ?? undefined,
+        nameResolver: sharedTitle ? resolvePlaceBySharedTitle : undefined,
       });
       if (seq !== importParseSeq || state.importSegmentId !== segment.id) return;
       setImportPreview(segment.id, parsed);

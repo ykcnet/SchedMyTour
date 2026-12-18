@@ -146,6 +146,10 @@ export async function resolveMapsShortLink(
 
 export interface PasteParseAsyncOptions {
   resolveShortLink?: (url: string) => Promise<string | null>;
+  /** 分享標題（已清理）；短連結展開失敗時作為查詢定位的備援，僅分享匯入流程會帶入。 */
+  title?: string;
+  /** 以標題查詢地點；短連結展開失敗且 title 存在時呼叫。回傳 null 表示查無結果。 */
+  nameResolver?: (title: string) => Promise<ParsedPlace | null>;
 }
 
 /**
@@ -158,6 +162,11 @@ export async function parsePastedTextResolvingShortLinks(
 ): Promise<ParsedImport> {
   const places: ParsedPlace[] = [];
   const unparsed: string[] = [];
+  // 標題備援：短連結展開失敗時，最多用分享標題定位一次（避免多個短連結重複加入同一景點）
+  const title = options.title?.trim() ?? '';
+  const canResolveTitle = title !== '' && options.nameResolver !== undefined;
+  let titleResolved: ParsedPlace | null | undefined;
+  let titleUsed = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line === '') continue;
@@ -175,11 +184,26 @@ export async function parsePastedTextResolvingShortLinks(
         const parsed = parseMapUrl(expanded) ?? parseMapUrl(expanded.replace(/\\u0026/g, '&'));
         if (parsed) places.push(parsed);
         else unparsed.push(`${line}（短連結已展開但找不到座標，請開啟後改貼完整連結）`);
-      } else {
-        unparsed.push(
-          `${line}（短連結無法自動展開：瀏覽器跨來源限制或網路失敗，請開啟後改貼完整連結）`,
-        );
+        continue;
       }
+      // 展開失敗：先嘗試以分享標題定位（僅分享匯入流程會帶 title 與 nameResolver）
+      if (canResolveTitle && !titleUsed) {
+        if (titleResolved === undefined) {
+          try {
+            titleResolved = await options.nameResolver!(title);
+          } catch {
+            titleResolved = null;
+          }
+        }
+        if (titleResolved) {
+          places.push(titleResolved);
+          titleUsed = true;
+          continue;
+        }
+      }
+      unparsed.push(
+        `${line}（短連結無法自動展開：瀏覽器跨來源限制或網路失敗，請開啟後改貼完整連結）`,
+      );
       continue;
     }
     const parsed = parseMapUrl(line) ?? parseCoordOnlyLine(line) ?? parseNameWithCoord(line);

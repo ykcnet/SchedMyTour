@@ -245,7 +245,7 @@
 |---|---|
 | 貼上文字或連結 | 支援解析 Google Maps 分享連結（擷取地點名稱與 `@lat,lng` 座標）、標準經緯度字串（如 `35.6895, 139.6917`）及多行「名稱 + 座標」純文字清單；Google Maps 短連結（`maps.app.goo.gl`、`goo.gl/maps`、`g.co/kgs`）會嘗試以重新導向線上展開後再解析，若受瀏覽器跨來源限制或網路失敗則列為未解析。解析成功者建立 Place。無法自動解析的文字不建立景點，保留於匯入預覽的備註欄供手動補齊 |
 | 檔案匯入 | 支援 CSV、KML 與標準行事曆 ICS 檔，映射規則見下 |
-| 分享到 app | Android 已安裝的 PWA 支援（Web Share Target；manifest `share_target` 採 method GET、action `./`、params `title`／`text`／`url`）；iPhone 不支援，作為加分項。開啟後於行程列表顯示「收到分享的內容」卡片，選擇行程後進入步驟 5 第一段的「匯入景點」面板，預填分享文字並自動解析（短連結會嘗試展開），查詢參數讀取後由 `history.replaceState` 清除 |
+| 分享到 app | Android 已安裝的 PWA 支援（Web Share Target；manifest `share_target` 採 method GET、action `./`、params `title`／`text`／`url`）；iPhone 不支援，作為加分項。開啟後於行程列表顯示「收到分享的內容」卡片，選擇行程後進入步驟 5 第一段的「匯入景點」面板，預填分享文字並自動解析（短連結會嘗試展開；若受瀏覽器跨來源限制或網路失敗且有分享標題，會以清理後的標題查 Nominatim 取首筆結果建立預覽景點並在備註標示來源，查無結果才列為未解析），查詢參數讀取後由 `history.replaceState` 清除 |
 
 **AI 行程 Markdown 匯入規則：**
 

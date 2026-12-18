@@ -214,6 +214,14 @@
   - `scripts/smoke.mjs`：新增「上野公園」→ 勾選 → 批次分配到 2026-04-02 → 確認出現在該日 → 再勾選移回候選池 → 再勾選刪除（accept confirm）→ 確認消失；不影響後續步驟 8 的標籤 counts。
   - 測試：29 files、348 tests passed；`tsc`、`build`、`smoke` 通過。
 
+- [已做] **Google Maps 分享短連結備援（2026-12-18，未 commit／部署）**：
+  - 實測 Android Google Maps 分享給 SchedMyTour 的 Web Share Target 參數為 `title=東京車站&text=https://maps.app.goo.gl/...`（無 `url`）；原流程丟棄 `title`，且瀏覽器 fetch 無法跨來源展開 `maps.app.goo.gl`（CORS），匯入 0 筆。
+  - `src/ui/shareTarget.ts`：新增 `cleanSharedTitle`（trim、反覆移除 `- Google 地圖／Google Maps` 等尾綴；只剩 Google 地圖／Maps 等無意義標題回傳空字串）與 `sharedTitleFromParams`；`sharedTextFromParams` 行為不變。
+  - `src/ui/importPlaces.ts`：`PasteParseAsyncOptions` 新增 `title`／`nameResolver`；短連結展開失敗且有標題時，以 `nameResolver(title)` 定位一次並加入 preview 景點；展開成功不查標題、無標題／手動貼上維持原行為、查無或失敗維持原 unparsed 提示。
+  - `src/ui/app.ts`：`AppState.sharedTitle`（「忽略」與 `handleSharedImport` 清除 `sharedText` 時一併清除）；`resolvePlaceBySharedTitle` 以 `getNominatimClient().search` 取首筆結果建立 `ParsedPlace`（名稱＝清理後標題，notes＝`依分享標題定位：${displayName}`）；`handleSharedImport` 帶入 `title` 與 `nameResolver`。
+  - `src/ui/shareTarget.test.ts` 新增 4 tests、`src/ui/importPlaces.test.ts` 新增 5 tests（fallback 成功／查無／丟錯／成功展開不呼叫／無標題不呼叫／標題清理）。
+  - 測試：29 files、356 tests passed；`tsc`、`build` 通過（部署後補 Android 實機複驗證據）。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新部署 `b830477`（v0.2.0・版本序 39，候選池批次操作）；版本序隨每次提交自動 +1。
