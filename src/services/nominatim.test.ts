@@ -87,6 +87,39 @@ describe('Nominatim 搜尋 client', () => {
     expect(url).toContain('limit=5');
   });
 
+  it('jsonv2 category／type 解析（相容舊 class），trim 非空才寫入；舊資料無欄位仍可用', async () => {
+    const fetchFn = (async () =>
+      jsonResponse([
+        { name: '淺草寺', display_name: '淺草寺', lat: '35.7148', lon: '139.7967', category: 'amenity', type: 'place_of_worship' },
+        { name: '上野公園', display_name: '上野公園', lat: '35.714', lon: '139.774', class: 'leisure', type: 'park' },
+        { name: '某地', display_name: '某地', lat: '35.7', lon: '139.8', category: ' ', type: '' },
+        { name: '東京站', display_name: '東京站', lat: '35.6812', lon: '139.7671' },
+      ])) as typeof fetch;
+    const client = createNominatimClient({ fetchFn, minIntervalMs: 0 });
+    const result = await client.search('東京');
+    expect(result.status).toBe('ok');
+    if (result.status === 'ok') {
+      expect(result.results).toEqual([
+        {
+          name: '淺草寺',
+          displayName: '淺草寺',
+          coord: { lat: 35.7148, lng: 139.7967 },
+          category: 'amenity',
+          type: 'place_of_worship',
+        },
+        {
+          name: '上野公園',
+          displayName: '上野公園',
+          coord: { lat: 35.714, lng: 139.774 },
+          category: 'leisure',
+          type: 'park',
+        },
+        { name: '某地', displayName: '某地', coord: { lat: 35.7, lng: 139.8 } },
+        { name: '東京站', displayName: '東京站', coord: { lat: 35.6812, lng: 139.7671 } },
+      ]);
+    }
+  });
+
   it('相同關鍵字（正規化後）使用快取，不再發出請求', async () => {
     let calls = 0;
     const fetchFn = (async () => {

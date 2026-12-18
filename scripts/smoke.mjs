@@ -98,7 +98,16 @@ await context.route('https://nominatim.openstreetmap.org/**', (route) => {
   const url = route.request().url();
   const isSensoji = url.includes(encodeURIComponent('淺草寺'));
   const body = isSensoji
-    ? [{ name: '淺草寺', display_name: '淺草寺, 台東區, 東京, 日本', lat: '35.7148', lon: '139.7967' }]
+    ? [
+        {
+          name: '淺草寺',
+          display_name: '淺草寺, 台東區, 東京, 日本',
+          lat: '35.7148',
+          lon: '139.7967',
+          category: 'amenity',
+          type: 'place_of_worship',
+        },
+      ]
     : [{ name: '東京站前飯店', display_name: '東京站前飯店, 千代田區, 東京, 日本', lat: '35.6812', lon: '139.7671' }];
   route.fulfill({
     status: 200,
@@ -243,6 +252,11 @@ try {
   await form.locator('[name="lat"]').fill('35.6717');
   await form.locator('[name="lng"]').fill('139.765');
   await form.locator('[name="stayMinutes"]').fill('60');
+  await form.locator('.tag-suggestions').getByRole('button', { name: '加入標籤 美食' }).click();
+  if ((await form.locator('input[name="tags"]').inputValue()) !== '美食') {
+    throw new Error('標籤建議未帶入輸入框');
+  }
+  await form.locator('input[name="tags"]').fill('');
   await form.getByRole('button', { name: '新增景點' }).click();
   await page.waitForSelector('.banner-ok:has-text("已新增景點「銀座」")');
   await page.locator('.pool-item').filter({ hasText: '銀座' }).locator('select').selectOption('2026-04-01');
@@ -298,6 +312,29 @@ try {
   await page.waitForSelector('h2:has-text("步驟 5：景點")');
   if ((await page.locator('.ai-draft-card').count()) !== 0) throw new Error('匯入後草稿卡片仍存在');
   await page.locator('[data-day-date="2026-04-03"] .assigned-item:has-text("淺草寺")').waitFor();
+  await page
+    .locator('[data-day-date="2026-04-03"] .assigned-item:has-text("淺草寺") .place-tags .tag')
+    .filter({ hasText: '寺廟' })
+    .waitFor();
+
+  log('步驟 5：標籤篩選（寺廟）');
+  await page.locator('.tag-filter').first().getByRole('button', { name: '寺廟 1' }).click();
+  await page.waitForSelector('.tag-filter .field-hint:has-text("標籤篩選中")');
+  if ((await page.locator('.assigned-item').filter({ hasText: '銀座' }).count()) !== 0) {
+    throw new Error('標籤篩選後非寺廟景點仍顯示');
+  }
+  await page.locator('[data-day-date="2026-04-03"] .assigned-item:has-text("淺草寺")').waitFor();
+  if (!(await page.locator('.drag-handle').first().isDisabled())) {
+    throw new Error('標籤篩選中拖曳把手未停用');
+  }
+  if (!(await page.locator('.assigned-item button[title="上移"]').first().isDisabled())) {
+    throw new Error('標籤篩選中上移按鈕未停用');
+  }
+  await page.locator('.tag-filter').first().getByRole('button', { name: '全部' }).click();
+  await page.locator('.assigned-item').filter({ hasText: '銀座' }).waitFor();
+  if ((await page.locator('.tag-filter .field-hint').count()) !== 0) {
+    throw new Error('切回全部後篩選提示仍在');
+  }
 
   log('步驟 6：檢查市區交通路段');
   await navTo('市區交通');

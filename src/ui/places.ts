@@ -1,6 +1,7 @@
 import { haversineKm, isValidCoord } from '../check/engine';
 import { isValidTime, scheduleDates } from '../model/dates';
 import { createPlace } from '../model/factories';
+import { parseTagsText } from '../model/tags';
 import type {
   Coord,
   DayHours,
@@ -172,10 +173,7 @@ export function buildPlaceUpsert(
     stayMinutes = value;
   }
 
-  const tags = clean(input.tags)
-    .split(/[,，、]/)
-    .map((tag) => tag.trim())
-    .filter((tag) => tag !== '');
+  const tags = parseTagsText(clean(input.tags));
 
   const ticketText = clean(input.ticketAmount);
   let ticketPrice: Place['ticketPrice'] = null;

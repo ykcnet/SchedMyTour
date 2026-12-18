@@ -8,6 +8,10 @@ export interface NominatimResult {
   name: string;
   displayName: string;
   coord: Coord;
+  /** Nominatim jsonv2 `category`（舊格式為 `class`）；舊快取可能缺少 */
+  category?: string;
+  /** Nominatim jsonv2 `type`；舊快取可能缺少 */
+  type?: string;
 }
 
 export type NominatimSearchResult =
@@ -90,7 +94,16 @@ function parseResults(data: unknown, limit: number): NominatimResult[] | null {
     const displayName = typeof record.display_name === 'string' ? record.display_name : '';
     const rawName = typeof record.name === 'string' ? record.name.trim() : '';
     const name = rawName !== '' ? rawName : displayName.split(',')[0]?.trim() || '未命名地點';
-    results.push({ name, displayName, coord: { lat, lng: lon } });
+    const result: NominatimResult = { name, displayName, coord: { lat, lng: lon } };
+    // jsonv2 會回 category／type；舊格式用 class。trim 非空才寫入，避免 category: undefined 讓既有 toEqual 失敗。
+    const rawCategory =
+      typeof record.category === 'string' ? record.category : typeof record.class === 'string' ? record.class : '';
+    const category = rawCategory.trim();
+    const rawType = typeof record.type === 'string' ? record.type : '';
+    const type = rawType.trim();
+    if (category !== '') result.category = category;
+    if (type !== '') result.type = type;
+    results.push(result);
   }
   return results.slice(0, limit);
 }

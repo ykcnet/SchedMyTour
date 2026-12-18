@@ -4,6 +4,16 @@ import { runChecks, isValidCoord } from '../check/engine';
 import { buildAiPreviewInfo } from '../check/route';
 import { addDays, formatMinutes, isValidLocalDate, scheduleDates } from '../model/dates';
 import {
+  collectPlaceTags,
+  completeTagToken,
+  filterPlacesByTag,
+  formatTagsText,
+  inferTagsFromOsm,
+  normalizeTags,
+  parseTagsText,
+  COMMON_PLACE_TAGS,
+} from '../model/tags';
+import {
   browserTimeZone,
   createTrip,
   DEFAULT_DAY_START_TIME,
@@ -256,6 +266,8 @@ interface AppState {
   sharedText: string | null;
   /** 步驟 5 匯入面板 textarea 預填文字 */
   importDraftText: string;
+  /** 步驟 5 每段景點標籤篩選（segmentId → 選取標籤，null＝全部）；不持久化 */
+  placeTagFilters: Record<string, string | null>;
 }
 
 function errorMessage(error: unknown): string {
@@ -323,6 +335,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     importErrors: [],
     sharedText: initialSharedText !== '' ? initialSharedText : null,
     importDraftText: '',
+    placeTagFilters: {},
   };
 
   let activeMaps: L.Map[] = [];
@@ -376,6 +389,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     state.placeSearch = null;
     state.aiImport = null;
     state.dayTripForm = null;
+    state.placeTagFilters = {};
   }
 
   function clearMessages(): void {
@@ -2151,7 +2165,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     if (!trip) return;
     try {
       const { trip: updated } = addImportedPlaces(trip, segmentId, [
-        { name: result.name, coord: result.coord },
+        {
+          name: result.name,
+          coord: result.coord,
+          tags: inferTagsFromOsm(result.category, result.type),
+        },
       ]);
       await saveTripUpdate(updated, `已加入「${result.name}」到候選池`);
     } catch (error) {
@@ -2296,7 +2314,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           if (response.status === 'ok') {
             const first = response.results[0];
             entry = first
-              ? { status: 'ok', coord: first.coord, displayName: first.displayName }
+              ? {
+                  status: 'ok',
+                  coord: first.coord,
+                  displayName: first.displayName,
+                  ...(first.category !== undefined ? { category: first.category } : {}),
+                  ...(first.type !== undefined ? { type: first.type } : {}),
+                }
               : { status: 'failed', reason: '查無地點' };
           } else {
             entry = { status: 'failed', reason: `搜尋失敗：${stationUnavailableText(response.reason)}` };
@@ -2337,7 +2361,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       resolvedPlaces: day.places.map((place) => {
         const result = ai.results[place.name];
         const ok = result?.status === 'ok';
-        return { ...place, coord: ok ? result.coord : null, status: ok ? 'ready' : 'no-coord' };
+        return {
+          ...place,
+          coord: ok ? result.coord : null,
+          status: ok ? 'ready' : 'no-coord',
+          tags: ok ? inferTagsFromOsm(result.category, result.type) : [],
+        };
       }),
     }));
   }
@@ -2531,11 +2560,14 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             geoText = `查無座標：${result?.reason ?? '未查詢'}（略過）`;
             skippedCount++;
           }
+          const inferredTags =
+            result?.status === 'ok' ? inferTagsFromOsm(result.category, result.type) : [];
           list.append(
             el(
               'li',
               {},
               el('strong', {}, place.name),
+              renderTagChips(inferredTags),
               metaParts.length > 0 ? `（${metaParts.join('，')}）` : null,
               el('div', { class: result?.status === 'ok' || !day.segmentId ? 'meta' : 'field-hint' }, geoText),
               anomaly
@@ -2810,6 +2842,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     );
   }
 
+  /** 標籤 chips 容器（無標籤回 null）；沿用 .tag 樣式，卡片／搜尋／AI 預覽共用 */
+  function renderTagChips(tags: string[]): HTMLElement | null {
+    const normalized = normalizeTags(tags);
+    if (normalized.length === 0) return null;
+    return el('div', { class: 'place-tags' }, ...normalized.map((tag) => el('span', { class: 'tag' }, tag)));
+  }
+
   function renderSearchResults(segment: Segment): HTMLElement {
     const search = state.placeSearch!;
     if (search.loading) return el('p', { class: 'meta' }, '搜尋中…');
@@ -2827,6 +2866,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             { class: 'search-result-info' },
             el('strong', {}, result.name),
             el('span', { class: 'meta' }, result.displayName),
+            renderTagChips(inferTagsFromOsm(result.category, result.type)),
           ),
           el(
             'button',
@@ -3054,17 +3094,66 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
 
     children.push(el('div', { class: 'map-box', dataset: { mapSegment: segment.id } }));
+    const tagFilter = renderTagFilter(segment);
+    if (tagFilter) children.push(tagFilter);
     for (const date of dates) children.push(renderDayBox(trip, segment, date));
     children.push(renderCandidatePool(trip, segment));
 
     return el('article', { class: 'card place-card', dataset: { placeCard: segment.id } }, ...children);
   }
 
+  /** 目前有效的標籤篩選：若該標籤已不存在於段內（景點改標籤／刪除）視同全部 */
+  function activeTagFor(segment: Segment): string | null {
+    const tag = state.placeTagFilters[segment.id] ?? null;
+    if (!tag) return null;
+    return collectPlaceTags(segment.places).includes(tag) ? tag : null;
+  }
+
+  /** 段卡片標籤篩選列：全部＋該段（含候選池）出現過的標籤；點擊切換、同標籤再點回全部 */
+  function renderTagFilter(segment: Segment): HTMLElement | null {
+    const tags = collectPlaceTags(segment.places);
+    if (tags.length === 0) return null;
+    const active = activeTagFor(segment);
+    const counts = new Map<string, number>();
+    for (const place of segment.places) {
+      for (const tag of normalizeTags(place.tags ?? [])) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    const makeButton = (label: string, tag: string | null): HTMLElement =>
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-sm tag-filter-btn' + (active === tag ? ' is-active' : ''),
+          'aria-pressed': active === tag ? 'true' : 'false',
+          onclick: () => {
+            state.placeTagFilters[segment.id] = active === tag ? null : tag;
+            render();
+          },
+        },
+        label,
+      );
+    const box = el(
+      'div',
+      { class: 'tag-filter', role: 'group', 'aria-label': '景點標籤篩選' },
+      makeButton('全部', null),
+      ...tags.map((tag) => makeButton(`${tag} ${counts.get(tag) ?? 0}`, tag)),
+    );
+    if (active) {
+      box.append(
+        el('p', { class: 'field-hint' }, '標籤篩選中：排序與拖曳暫停，切回「全部」即可調整。'),
+      );
+    }
+    return box;
+  }
+
   function renderDayBox(trip: Trip, segment: Segment, date: string): HTMLElement {
     const dayTrip = segment.dayTrips.find((d) => d.date === date);
-    const assigned = segment.places
+    const activeTag = activeTagFor(segment);
+    const allAssigned = segment.places
       .filter((p) => p.assignedDate === date)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const assigned = activeTag ? filterPlacesByTag(allAssigned, activeTag) : allAssigned;
+    const filterActive = activeTag !== null;
     const anchor = dayAnchor(segment, date);
 
     const box = el(
@@ -3149,8 +3238,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       class: 'day-drop-zone',
       dataset: { dropZone: 'day', date, segmentId: segment.id },
     });
-    if (assigned.length === 0) {
+    if (allAssigned.length === 0) {
       dropZone.append(el('p', { class: 'meta day-drop-hint' }, '拖曳到這裡安排景點'));
+    } else if (assigned.length === 0) {
+      dropZone.append(el('p', { class: 'meta day-drop-hint' }, `無符合「${activeTag}」標籤的景點`));
     } else {
       const list = el('ol', { class: 'assigned-list' });
       for (const place of assigned) {
@@ -3171,6 +3262,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                 type: 'button',
                 class: 'drag-handle',
                 tabindex: -1,
+                disabled: filterActive,
                 'aria-label': `拖曳排序：${place.name}`,
                 title: '拖曳調整順序或移到其他日期（鍵盤請用 ↑／↓ 按鈕）',
                 onpointerdown: (ev) => startDrag(ev, place, segment.id),
@@ -3182,6 +3274,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               { class: 'assigned-info' },
               el('strong', {}, `${place.order ?? ''}. ${place.name}`),
               place.mustVisit ? el('span', { class: 'tag' }, '★ 必去') : null,
+              renderTagChips(place.tags ?? []),
               el('span', { class: 'meta' }, `${distanceText}・${stayText}`),
             ),
             el(
@@ -3189,12 +3282,24 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               { class: 'row-actions' },
               el(
                 'button',
-                { type: 'button', class: 'btn btn-sm', title: '上移', onclick: () => void handleReorder(place.id, -1) },
+                {
+                  type: 'button',
+                  class: 'btn btn-sm',
+                  title: '上移',
+                  disabled: filterActive,
+                  onclick: () => void handleReorder(place.id, -1),
+                },
                 '↑',
               ),
               el(
                 'button',
-                { type: 'button', class: 'btn btn-sm', title: '下移', onclick: () => void handleReorder(place.id, 1) },
+                {
+                  type: 'button',
+                  class: 'btn btn-sm',
+                  title: '下移',
+                  disabled: filterActive,
+                  onclick: () => void handleReorder(place.id, 1),
+                },
                 '↓',
               ),
               el(
@@ -3231,7 +3336,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   }
 
   function renderCandidatePool(_trip: Trip, segment: Segment): HTMLElement {
+    const activeTag = activeTagFor(segment);
+    const filterActive = activeTag !== null;
     const unassigned = segment.places.filter((p) => p.assignedDate === null);
+    const visible = activeTag ? filterPlacesByTag(unassigned, activeTag) : unassigned;
     const box = el('div', {
       class: 'pool-box',
       dataset: { dropZone: 'pool', segmentId: segment.id },
@@ -3240,8 +3348,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       box.append(el('p', { class: 'meta' }, '候選池目前沒有未分配景點。'));
       return box;
     }
+    if (visible.length === 0) {
+      box.append(el('p', { class: 'meta' }, `無符合「${activeTag}」標籤的景點`));
+      return box;
+    }
     const dates = scheduleDates(segment.startDate, segment.endDate);
-    for (const place of unassigned) {
+    for (const place of visible) {
       const lodgingDistance = distanceToAnchor(segment, null, place.coord);
       const suggested = suggestDayForPlace(segment, place.coord);
       const info: string[] = [];
@@ -3280,6 +3392,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               type: 'button',
               class: 'drag-handle',
               tabindex: -1,
+              disabled: filterActive,
               'aria-label': `拖曳「${place.name}」到日期清單`,
               title: '拖到日期清單以安排景點（鍵盤請用「分配到…」選單）',
               onpointerdown: (ev) => startDrag(ev, place, segment.id),
@@ -3291,6 +3404,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             { class: 'assigned-info' },
             el('strong', {}, place.name),
             place.mustVisit ? el('span', { class: 'tag' }, '★ 必去') : null,
+            renderTagChips(place.tags ?? []),
             el('span', { class: 'meta' }, `座標 ${place.coord.lat}, ${place.coord.lng}`),
             el('span', { class: 'meta' }, info.join('・')),
             el(
@@ -3345,6 +3459,104 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       el('input', { type: 'text', name, value, ...extra });
     const numberInput = (name: string, value: string, extra: ElProps = {}): HTMLElement =>
       el('input', { type: 'number', name, value, ...extra });
+
+    // 類型標籤：文字欄位為表單值來源，其下附建議 chips（點擊不重建表單，直接改 input.value）
+    const tagsInput = el('input', {
+      type: 'text',
+      id: `place-tags-${place?.id ?? 'new'}`,
+      name: 'tags',
+      value: (place?.tags ?? []).join(', '),
+      placeholder: '寺廟, 夜市',
+    });
+    const tagSuggestions = el('div', { class: 'tag-suggestions' });
+    const usedTags = normalizeTags(
+      trip.segments.flatMap((s) => s.places).flatMap((p) => p.tags ?? []),
+    );
+    const commonSet = new Set<string>(COMMON_PLACE_TAGS);
+    const customTags = usedTags
+      .filter((tag) => !commonSet.has(tag))
+      .sort((a, b) => a.localeCompare(b));
+    const suggestionPool = [...COMMON_PLACE_TAGS, ...customTags];
+    const renderTagSuggestions = (): void => {
+      const value = tagsInput.value;
+      const current = parseTagsText(value);
+      const lastSep = Math.max(value.lastIndexOf(','), value.lastIndexOf('，'), value.lastIndexOf('、'));
+      const partial = value.slice(lastSep + 1).trim();
+      tagSuggestions.replaceChildren();
+      if (partial === '') {
+        for (const tag of suggestionPool) {
+          const active = current.includes(tag);
+          tagSuggestions.append(
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'tag-suggestion' + (active ? ' is-active' : ''),
+                'aria-label': `${active ? '移除' : '加入'}標籤 ${tag}`,
+                'aria-pressed': active ? 'true' : 'false',
+                onclick: () => {
+                  const next = active ? current.filter((t) => t !== tag) : [...current, tag];
+                  tagsInput.value = formatTagsText(next);
+                  tagsInput.focus();
+                  renderTagSuggestions();
+                },
+              },
+              tag,
+            ),
+          );
+        }
+        return;
+      }
+      const lower = partial.toLowerCase();
+      const candidates = suggestionPool
+        .filter((tag) => tag.toLowerCase().includes(lower))
+        .sort((a, b) => {
+          const ap = a.toLowerCase().startsWith(lower) ? 0 : 1;
+          const bp = b.toLowerCase().startsWith(lower) ? 0 : 1;
+          if (ap !== bp) return ap - bp;
+          return suggestionPool.indexOf(a) - suggestionPool.indexOf(b);
+        })
+        .slice(0, 9);
+      if (candidates.length === 0) {
+        tagSuggestions.append(
+          el('span', { class: 'field-hint' }, '沒有符合的建議，可直接輸入自訂標籤並以逗號分隔'),
+        );
+        return;
+      }
+      for (const tag of candidates) {
+        tagSuggestions.append(
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'tag-suggestion',
+              'aria-label': `選取標籤 ${tag}`,
+              onclick: () => {
+                tagsInput.value = completeTagToken(value, tag);
+                tagsInput.focus();
+                renderTagSuggestions();
+              },
+            },
+            tag,
+          ),
+        );
+      }
+    };
+    tagsInput.addEventListener('input', renderTagSuggestions);
+    renderTagSuggestions();
+    const tagsFieldId = `place-tags-${place?.id ?? 'new'}`;
+    const tagsField = el(
+      'div',
+      { class: 'field' },
+      el('label', { class: 'field-label', for: tagsFieldId }, '類型標籤（逗號分隔）'),
+      tagsInput,
+      el(
+        'span',
+        { class: 'field-hint' },
+        '可從建議點選或自行輸入，逗號分隔；OSM 搜尋與 AI 匯入會自動代入推測標籤',
+      ),
+      tagSuggestions,
+    );
 
     const form = el(
       'form',
@@ -3406,7 +3618,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         'div',
         { class: 'grid-2' },
         field('景點名稱', textInput('name', place?.name ?? '', { required: true })),
-        field('類型標籤（逗號分隔）', textInput('tags', (place?.tags ?? []).join(', '), { placeholder: '寺廟, 夜市' })),
+        tagsField,
       ),
       el(
         'div',

@@ -99,6 +99,29 @@ describe('AI 行程 Markdown 解析（固定模板）', () => {
 });
 
 describe('AI 行程對應段與匯入', () => {
+  it('匯入時附上 tags（去重）；空 tags 保持空陣列', () => {
+    const trip = makeTrip();
+    const parsed = parseAiItineraryMarkdown(
+      ['## 2026-04-01（三）東京', '1. 淺草寺（停留 90 分）', '2. 上野公園（停留 60 分）'].join('\n'),
+    );
+    const planned = planAiDays(trip, parsed.days);
+    const resolved: ResolvedAiDay[] = planned.map((day) => ({
+      ...day,
+      resolvedPlaces: day.places.map((place) =>
+        place.name === '淺草寺'
+          ? { ...place, coord: { lat: 35.7148, lng: 139.7967 }, status: 'ready', tags: ['寺廟', '地標', '寺廟'] }
+          : { ...place, coord: { lat: 35.71, lng: 139.77 }, status: 'ready', tags: [] },
+      ),
+    }));
+    const { trip: updated, added } = applyAiItineraryImport(trip, resolved);
+    expect(added).toBe(2);
+    const sensoji = updated.segments[0]!.places.find((p) => p.name === '淺草寺')!;
+    expect(sensoji.tags).toEqual(['寺廟', '地標']);
+    const ueno = updated.segments[0]!.places.find((p) => p.name === '上野公園')!;
+    expect(ueno.tags).toEqual([]);
+    expect(validateExportFile(buildExportFile([updated])).ok).toBe(true);
+  });
+
   it('planAiDays 把日期對應到排程日所屬段；不在範圍內的日期為 null', () => {
     const trip = makeTrip();
     const planned = planAiDays(trip, [

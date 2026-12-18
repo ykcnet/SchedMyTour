@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：步驟 5 景點拖曳排序已上線（`173b43b`，v0.2.0・版本序 33，以線上 `sw.js` BUILD_ID `0.2.0-33-173b43b` 驗證；實機 `#32→#33` 更新提示與拖曳排序已存在）；2026-12-18 本地未提交：景點參考半徑改預設不限、選填超出只警告；網站：https://ykcnet.github.io/SchedMyTour/
+> 最新功能：步驟 5 景點拖曳排序、景點參考半徑預設不限已上線（`42c61d1`，v0.2.0・版本序 34）；2026-12-18 本地未提交：景點分類標籤（OSM 類型推測、表單自動完成、標籤篩選）；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -170,6 +170,16 @@
   - critic 修正：`radiusText`／表單預填／Markdown 改用寬鬆 `== null`；validate 缺欄位訊息改提示「不限請填 null」；補缺欄位／舊格式數字／dayTrip null 不 fallback 等測試；`factories` 註明無效值交由 validate 擋。
   - 舊行程已存的 2.5 km／3 km 會保留，需在步驟 2 或當日往返表單清空欄位才會變不限（手機香港五日遊目前仍為 2.5 km，清空後 20 個 C3 半徑錯誤會消失）。
 
+- [已做] **景點分類標籤（OSM 類型推測、表單自動完成、標籤篩選）（2026-12-18，未 commit／部署）**：
+  - `src/model/tags.ts`：`COMMON_PLACE_TAGS`（美食、寺廟、自然、博物館、購物、街市、交通、觀景、住宿、地標）、`normalizeTags`／`parseTagsText`／`formatTagsText`、`inferTagsFromOsm(category, type)`（餐廳→美食、marketplace→街市、shop→購物、museum/gallery/arts_centre→博物館、viewpoint→觀景、attraction/historic→地標、temple/shrine/monastery/place_of_worship/religion→寺廟、park/garden/nature_reserve/natural→自然、hotel 等→住宿、station/public_transport/bus_stop/aeroway/ferry→交通；未知不標）、`completeTagToken`（表單自動完成取代最後片段並保留前段空格）、`collectPlaceTags`、`filterPlacesByTag`；`tags.test.ts` 20 tests。
+  - `src/services/nominatim.ts`：`NominatimResult` 加可選 `category`／`type`；`parseResults` 讀 jsonv2 `category`（相容舊 `class`）與 `type`、trim 後非空才寫入；舊快取無欄位仍相容；`nominatim.test.ts` 補案例。
+  - `src/ui/aiImportDraft.ts`／`aiItinerary.ts`：`AiGeoResult` ok 分支加可選 `category`／`type`，`isValidDraft` 驗證（缺省可、非字串拒絕）；`ResolvedAiPlace` 加 `tags?: string[]`；`applyAiItineraryImport` 寫入去重 tags。
+  - `src/ui/importPlaces.ts`：`ParsedPlace` 可選 `tags`，`addImportedPlaces` 寫入 normalize 後 tags。
+  - `src/ui/app.ts`：OSM 搜尋結果顯示推測標籤、加入候選池時自動帶 tags；AI 匯入 geocoding 存入 category／type、預覽顯示推測標籤、`buildResolvedDays` 依 OSM 類型附 tags；景點表單標籤欄位加 `.tag-suggestions` 自動完成（常用＋行程既有自訂標籤；partial 為空時 toggle、非空時取代並補逗號；不重建表單）；每日／候選池卡片顯示 `.place-tags` chips；每段 `.tag-filter` 標籤篩選（含數量、再點取消、全部；篩選中清單只顯示符合者、顯示無符合提示、停用 `.drag-handle` 與 ↑／↓，顯示「標籤篩選中：排序與拖曳暫停」提示；`placeTagFilters` 不持久化、`resetPlaceUi` 清除）；`dom.ts` `ElProps` 加 `'aria-pressed'`；`styles.css` 新樣式。
+  - `scripts/smoke.mjs`：mock Nominatim 淺草寺加 `category:"amenity", type:"place_of_worship"`；新增表單建議點選驗證（美食帶入輸入框後清空）、AI 匯入後 2026-04-03 淺草寺出現「寺廟」標籤、切換標籤篩選只顯示寺廟景點且拖曳把手／上移停用、切回全部恢復。
+  - critic 修正：自動完成改用 `completeTagToken` 保留前段空格；標籤篩選若該標籤已不存在於段內自動視同全部（`activeTagFor`）；標籤輸入加 `id` 與 `<label for>` 關聯。
+  - 測試：29 files、334 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；版本序顯示 `76c1167`（v0.2.0・版本序 30）部署成功（workflow `50218453864`），其後含 PWA 更新提示；版本序隨每次提交自動 +1。
@@ -226,7 +236,7 @@ M:\dev\projects\schedmytour
 
 ## 最新測試與部署證據（2026-12-18）
 
-- [證據] `npx vitest run`：28 files、311 tests passed（含 `route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9 tests）。
+- [證據] `npx vitest run`：29 files、334 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9 tests）。
 - [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、景點拖曳排序、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
 - [證據] Android 實機（2026-12-18，adb＋CDP，已安裝 WebAPK）：版本 `v0.2.0 #32`、footer `commit fa2cde2`；正常重新載入後 SW `controller=true`、active=activated、無 waiting、cache 含 `schedmytour-shell-0.2.0-32-fa2cde2`；香港五日遊保留 27 個景點；步驟 7 顯示 C7 2 則（2027-02-05 估計市區交通 243 分佔 41%、住宿→昂坪 25.5 km 約 86 分）、C8 0 則（使用者已以加地區後綴名稱修正座標）、C3 20 則（2.5 km 半徑與香港市區距離）；步驟 5 摘要「20 錯誤、2 警告」與跳轉按鈕正常；console／page error 0。

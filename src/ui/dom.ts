@@ -35,6 +35,7 @@ export interface ElProps {
   onpointerdown?: (ev: PointerEvent) => void;
   tabindex?: string | number;
   'aria-label'?: string;
+  'aria-pressed'?: string;
 }
 
 export function el<K extends keyof HTMLElementTagNameMap>(

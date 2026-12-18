@@ -2,9 +2,9 @@ import type { Coord, Trip } from '../model/types';
 import type { ParsedAiItinerary, PlannedAiDay } from './aiItinerary';
 import { planAiDays } from './aiItinerary';
 
-/** 單一景點的座標查詢結果：成功帶座標與顯示名，失敗帶原因 */
+/** 單一景點的座標查詢結果：成功帶座標、顯示名與 OSM 分類（可選），失敗帶原因 */
 export type AiGeoResult =
-  | { status: 'ok'; coord: Coord; displayName: string }
+  | { status: 'ok'; coord: Coord; displayName: string; category?: string; type?: string }
   | { status: 'failed'; reason: string };
 
 /**
@@ -81,7 +81,13 @@ function isValidCoordLike(value: unknown): value is Coord {
 function isValidGeoResult(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const r = value as Record<string, unknown>;
-  if (r.status === 'ok') return isValidCoordLike(r.coord) && typeof r.displayName === 'string';
+  if (r.status === 'ok') {
+    if (!isValidCoordLike(r.coord) || typeof r.displayName !== 'string') return false;
+    // category／type 為可選字串（舊草稿缺少可讀）；出現但非字串視為格式錯誤
+    if (r.category !== undefined && typeof r.category !== 'string') return false;
+    if (r.type !== undefined && typeof r.type !== 'string') return false;
+    return true;
+  }
   if (r.status === 'failed') return typeof r.reason === 'string';
   return false;
 }

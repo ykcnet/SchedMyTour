@@ -532,6 +532,76 @@ textarea {
   color: var(--accent);
 }
 
+/* 景點卡片／搜尋結果／AI 預覽的標籤 chips 列 */
+.place-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  margin-top: 0.1rem;
+}
+
+.place-tags .tag {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  background: var(--surface);
+  color: var(--accent);
+}
+
+/* 景點表單的標籤建議 chips */
+.tag-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.tag-suggestion {
+  min-height: 32px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tag-suggestion.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  font-weight: 700;
+}
+
+/* 段卡片標籤篩選列 */
+.tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.tag-filter .field-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.tag-filter-btn.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  font-weight: 700;
+}
+
+.drag-handle:disabled,
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .badge-done {
   color: var(--ok);
 }

@@ -156,6 +156,19 @@ describe('景點表單新增與編輯', () => {
     ok(updated);
   });
 
+  it('標籤輸入去重與 trim（逗號／頓號分隔）', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const updated = buildPlaceUpsert(
+      trip,
+      seg.id,
+      null,
+      inputOf({ tags: '寺廟, 景點、 寺廟 ,美食、' }),
+    );
+    const created = updated.segments[0]!.places[updated.segments[0]!.places.length - 1]!;
+    expect(created.tags).toEqual(['寺廟', '景點', '美食']);
+  });
+
   it('拒絕無效輸入', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;

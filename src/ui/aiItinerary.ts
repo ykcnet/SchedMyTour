@@ -1,5 +1,6 @@
 import { isValidLocalDate } from '../model/dates';
 import { createPlace } from '../model/factories';
+import { normalizeTags } from '../model/tags';
 import type { Coord, Money, Trip } from '../model/types';
 
 export interface AiPlacePlan {
@@ -194,6 +195,8 @@ export function planAiDays(trip: Trip, days: AiDayPlan[]): PlannedAiDay[] {
 export interface ResolvedAiPlace extends AiPlacePlan {
   coord: Coord | null;
   status: 'ready' | 'no-coord';
+  /** 依 OSM category／type 推測的標籤（buildResolvedDays 附加） */
+  tags?: string[];
 }
 
 export interface ResolvedAiDay extends PlannedAiDay {
@@ -244,6 +247,7 @@ export function applyAiItineraryImport(
       nextOrder++;
       if (place.ticketPrice) created.ticketPrice = place.ticketPrice;
       if (place.notes) created.notes = place.notes;
+      if (place.tags && place.tags.length > 0) created.tags = normalizeTags(place.tags);
       segment.places.push(created);
       added++;
     }

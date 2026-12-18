@@ -1,11 +1,14 @@
 import { isValidCoord } from '../check/engine';
 import { createPlace } from '../model/factories';
+import { normalizeTags } from '../model/tags';
 import type { Coord, Trip } from '../model/types';
 
 export interface ParsedPlace {
   name: string;
   coord: Coord;
   notes?: string;
+  /** 選擇性標籤（OSM 搜尋會附推測標籤；純文字／KML／CSV／ICS 不帶） */
+  tags?: string[];
 }
 
 export interface ParsedImport {
@@ -383,6 +386,7 @@ export function addImportedPlaces(
   for (const place of places) {
     const created = createPlace({ segmentId, name: place.name, coord: place.coord });
     if (place.notes) created.notes = place.notes;
+    if (place.tags && place.tags.length > 0) created.tags = normalizeTags(place.tags);
     segment.places.push(created);
   }
   updated.updatedAt = now.toISOString();
