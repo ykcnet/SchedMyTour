@@ -225,8 +225,8 @@
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `c90928e`（v0.2.0・版本序 41，Google Maps 分享短連結備援）；版本序隨每次提交自動 +1。
-2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、PWA 更新提示、Google Maps 分享選單選 SchedMyTour 並成功匯入預覽（2026-12-18，v0.2.0 #41）、離線圖磚（v0.2.0 #42）、Chrome 選單「安裝並建立捷徑」顯示已安裝並可直接開啟 WebAPK（v0.2.0 #43）、ICS 匯出並匯入 LifeTempo 行事曆（2026-12-18，v0.2.0 #44）。
-3. 剩餘手機項目：Chrome 全新安裝提示需先解除安裝重測（未執行，避免清除 App 資料）；無 iPhone 裝置，iPhone Safari 未實測。
+2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、PWA 更新提示、Google Maps 分享選單選 SchedMyTour 並成功匯入預覽（2026-12-18，v0.2.0 #41）、離線圖磚（v0.2.0 #42）、Chrome 選單「安裝並建立捷徑」已安裝狀態顯示可直接開啟（v0.2.0 #43）、Chrome 全新安裝提示（v0.2.0 #46）、ICS 匯出並匯入 LifeTempo 行事曆（2026-12-18，v0.2.0 #44）。
+3. 無其他手機手動項目；無 iPhone 裝置，iPhone Safari 未實測。
 
 ## [待決]
 
@@ -239,7 +239,7 @@
 
 ## [限制]
 
-- 手機實機部分僅做過 Android 基本檢查（含分享選單、離線圖磚、Chrome 已安裝狀態安裝選單、ICS 匯入 LifeTempo 行事曆）；Chrome 全新安裝提示（需解除安裝重測）未執行。無 iPhone 裝置，iPhone Safari 未實測。
+- 手機實機部分僅做過 Android 基本檢查（含分享選單、離線圖磚、Chrome 已安裝狀態安裝選單、Chrome 全新安裝提示、ICS 匯入 LifeTempo 行事曆）。無 iPhone 裝置，iPhone Safari 未實測。
 - 單日行程（無段）目前不提供步驟 5 景點排程與地圖（會顯示提示）。
 - 公開 Overpass／Nominatim 為免金鑰公共服務，無 SLA；Nominatim 每次請求間隔 ≥ 1.1 秒，AI 行程匯入景點多時需等待，且查無座標的景點會被略過。
 - Google Maps 短連結展開依賴 fetch follow redirect；瀏覽器 CORS 或網路失敗時，分享匯入會改以分享標題查 Nominatim 首筆結果定位（預覽可確認）；手動貼上無標題或查無結果時仍列為未解析，需改貼完整連結。
@@ -283,6 +283,7 @@ M:\dev\projects\schedmytour
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
 - [證據] 最新功能部署（2026-12-18）：`c90928e` `v0.2.0 #41`，`sw.js` BUILD_ID `0.2.0-41-c90928e`，GitHub Actions workflow 成功；Android 實機（adb＋CDP，已安裝 WebAPK）以 `registration.update()` 觸發更新提示→按「重新載入」切到 `v0.2.0 #41`，實際從 Google Maps 分享並匯入預覽 1 個景點（東京車站，依分享標題查 Nominatim 定位），unparsed 0。
 - [證據] Android 實機 ICS 匯出＋匯入 LifeTempo 行事曆（2026-12-18，adb＋uiautomator，SchedMyTour WebAPK `v0.2.0 #44` → LifeTempo Android `v1.1.17`）：SchedMyTour 步驟 8 下載 `香港五日遊.ics`（13,198 bytes；30 VEVENT、29 VALARM、29 個 `TRIGGER:-PT30M`；住宿全天事件無 VALARM）→ LifeTempo「匯入自己的行事曆 → 其他行事曆（ICS）」選檔 → 預覽「共 30 筆：新增 30 筆、更新 0 筆」→ 匯入完成 30 筆。月視圖顯示 2027-02-03 08:00「交通：桃園 → 香港（飛機）」、2027-02-04 09:17「景點：天星小輪 香港」等正確本地時間；事件編輯視窗顯示「輸入時間的時區：UTC」、開始 01:17／結束 01:47（顯示於 Asia/Taipei 為 09:17–09:47）。匯出 LifeTempo JSON 檢查：30 筆中 29 筆 timed 事件 `timezone:"UTC"` 且 `reminders:["提前 30 分鐘"]`（住宿全天事件無提醒，與原 ICS 一致）；範例 `景點：天星小輪 香港` date 2027-02-04 start 01:17 end 01:47 UTC、reminders 提前 30 分鐘。測試後已全數刪除匯入的 30 筆事件；匯出 LifeTempo 備份複驗剩餘 312 筆事件、匯入前綴（交通／住宿／景點）0 筆，原有「香港之旅」全天事件（2027-02-03～02-08）保留；手機 Downloads 內測試用 ICS／備份 JSON 已清除。
+- [證據] Android 實機 Chrome 全新安裝提示（2026-12-18，adb＋uiautomator，SchedMyTour WebAPK `v0.2.0 #46`）：先於 WebAPK 匯出 JSON 備份 `schedmytour-backup-20261218-2236.json`（1 個行程、27 個景點）→ `adb uninstall` 舊 WebAPK（`a016059a4798246c5_v2`）→ Chrome 開 `https://ykcnet.github.io/SchedMyTour/` → 右上選單「自訂及管理 Google Chrome」→「安裝並建立捷徑」→ 面板顯示「安裝」與「建立捷徑」（不再顯示「已安裝這個應用程式」）→ 點「安裝」→ Android 對話框「安裝應用程式／SchedMyTour／ykcnet.github.io」→ 點安裝 → 新 WebAPK `org.chromium.webapk.a7c2575a8ea9eef3f_v2` 安裝成功；從新 WebAPK 開啟顯示 `v0.2.0 #46`、香港五日遊仍在且步驟 5 顯示 27 個景點（Chrome 站點資料未因解除安裝清除）；備份檔留存手機 Downloads。
 - [證據] Android 實機 Chrome 安裝選單（2026-12-18，adb＋uiautomator／截圖，`v0.2.0 #43`）：Chrome 開啟 `https://ykcnet.github.io/SchedMyTour/`，右上選單「自訂及管理 Google Chrome」→「安裝並建立捷徑」→ 底部面板顯示「已安裝這個應用程式／點選應用程式即可直接開啟」（另列「建立捷徑」選項）；點第一列後直接開啟 SchedMyTour WebAPK（頁面顯示 `v0.2.0 #43`）。因 WebAPK 已安裝，未解除安裝重測全新安裝提示，以免清除 App 資料。
 - [證據] Android 實機離線圖磚（2026-12-18，adb＋CDP，WebAPK，`v0.2.0 #42`）：以全域 HTTP 代理黑洞（`settings put global http_proxy 127.0.0.1:9`）模擬斷網（不中斷 adb），先確認未快取圖磚 fetch 失敗，再離線重新載入；SW 離線載入 app 後開啟「香港五日遊」→ 步驟 5，Leaflet 地圖 4 張圖磚（z9 417/222、418/222、417/223、418/223）皆 `complete`、`naturalWidth 256` 且都在 `schedmytour-tiles-v1` 快取；測試後已還原代理（`settings put global http_proxy :0`）並確認連線 fetch 200。線上目前 `v0.2.0 #42`、`sw.js` BUILD_ID `0.2.0-42-b3d91be`。
 - [證據] 前次線上部署（2026-12-18）：`b830477` `v0.2.0 #39`（footer `commit b830477`）已上線，`sw.js` BUILD_ID `0.2.0-39-b830477`（以線上實際內容與 Playwright badge 驗證）。
