@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：候選池批次操作（批次分配日期／移回候選池／刪除）已上線（`b830477`，v0.2.0・版本序 39）；前次：標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
+> 最新功能：Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位已上線（`c90928e`，v0.2.0・版本序 41）；前次：候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
 
 ## 目前狀態
 
@@ -214,19 +214,19 @@
   - `scripts/smoke.mjs`：新增「上野公園」→ 勾選 → 批次分配到 2026-04-02 → 確認出現在該日 → 再勾選移回候選池 → 再勾選刪除（accept confirm）→ 確認消失；不影響後續步驟 8 的標籤 counts。
   - 測試：29 files、348 tests passed；`tsc`、`build`、`smoke` 通過。
 
-- [已做] **Google Maps 分享短連結備援（2026-12-18，未 commit／部署）**：
+- [已做] **Google Maps 分享短連結備援（2026-12-18，已部署 `c90928e`／版本序 41）**：
   - 實測 Android Google Maps 分享給 SchedMyTour 的 Web Share Target 參數為 `title=東京車站&text=https://maps.app.goo.gl/...`（無 `url`）；原流程丟棄 `title`，且瀏覽器 fetch 無法跨來源展開 `maps.app.goo.gl`（CORS），匯入 0 筆。
   - `src/ui/shareTarget.ts`：新增 `cleanSharedTitle`（trim、反覆移除 `- Google 地圖／Google Maps` 等尾綴；只剩 Google 地圖／Maps 等無意義標題回傳空字串）與 `sharedTitleFromParams`；`sharedTextFromParams` 行為不變。
   - `src/ui/importPlaces.ts`：`PasteParseAsyncOptions` 新增 `title`／`nameResolver`；短連結展開失敗且有標題時，以 `nameResolver(title)` 定位一次並加入 preview 景點；展開成功不查標題、無標題／手動貼上維持原行為、查無或失敗維持原 unparsed 提示。
   - `src/ui/app.ts`：`AppState.sharedTitle`（「忽略」與 `handleSharedImport` 清除 `sharedText` 時一併清除）；`resolvePlaceBySharedTitle` 以 `getNominatimClient().search` 取首筆結果建立 `ParsedPlace`（名稱＝清理後標題，notes＝`依分享標題定位：${displayName}`）；`handleSharedImport` 帶入 `title` 與 `nameResolver`。
   - `src/ui/shareTarget.test.ts` 新增 4 tests、`src/ui/importPlaces.test.ts` 新增 5 tests（fallback 成功／查無／丟錯／成功展開不呼叫／無標題不呼叫／標題清理）。
-  - 測試：29 files、356 tests passed；`tsc`、`build` 通過（部署後補 Android 實機複驗證據）。
+  - 測試：29 files、356 tests passed；`tsc`、`build` 通過；Android 實機複驗：WebAPK 更新至 `v0.2.0 #41` 後，Google Maps 分享「東京車站」→ 系統分享選單點 SchedMyTour → 「收到分享的內容」卡片 → 匯入到「香港五日遊」→ 步驟 5 預覽「可匯入 1 個景點」：東京車站（35.6810035, 139.7658621）－依分享標題定位：東京車站大飯店…，unparsed 0；已按取消未寫入，重新載入後香港五日遊仍在、分享卡片已清除。
 
 ## 下一步（使用者操作）
 
-1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新部署 `b830477`（v0.2.0・版本序 39，候選池批次操作）；版本序隨每次提交自動 +1。
-2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、0 page error。
-3. 仍建議手機手動確認：Chrome 選單實際「安裝應用程式／加到主畫面」、從 Google Maps 按分享選 SchedMyTour（Web Share Target 系統分享選單）、走過地圖後斷網看已快取圖磚、匯出 ICS 匯入手機行事曆確認時區與鬧鐘。
+1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `c90928e`（v0.2.0・版本序 41，Google Maps 分享短連結備援）；版本序隨每次提交自動 +1。
+2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、PWA 更新提示、Google Maps 分享選單選 SchedMyTour 並成功匯入預覽（2026-12-18，v0.2.0 #41）。
+3. 仍建議手機手動確認：Chrome 選單實際「安裝應用程式／加到主畫面」、走過地圖後斷網看已快取圖磚、匯出 ICS 匯入手機行事曆確認時區與鬧鐘。
 
 ## [待決]
 
@@ -278,10 +278,11 @@ M:\dev\projects\schedmytour
 
 ## 最新測試與部署證據（2026-12-18）
 
-- [證據] `npx vitest run`：29 files、348 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9＋批次標籤 8＋批次候選池 6 tests）。
+- [證據] `npx vitest run`：29 files、356 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9＋批次標籤 8＋批次候選池 6 tests、`shareTarget.test.ts` 8 tests、`importPlaces.test.ts` 含短連結標題備援 5 tests）。
 - [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、景點拖曳排序、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
-- [證據] 最新線上部署（2026-12-18）：`b830477` `v0.2.0 #39`（footer `commit b830477`）已上線，`sw.js` BUILD_ID `0.2.0-39-b830477`（以線上實際內容與 Playwright badge 驗證）。
+- [證據] 最新功能部署（2026-12-18）：`c90928e` `v0.2.0 #41`，`sw.js` BUILD_ID `0.2.0-41-c90928e`，GitHub Actions workflow 成功；Android 實機（adb＋CDP，已安裝 WebAPK）以 `registration.update()` 觸發更新提示→按「重新載入」切到 `v0.2.0 #41`，實際從 Google Maps 分享並匯入預覽 1 個景點（東京車站，依分享標題查 Nominatim 定位），unparsed 0。
+- [證據] 前次線上部署（2026-12-18）：`b830477` `v0.2.0 #39`（footer `commit b830477`）已上線，`sw.js` BUILD_ID `0.2.0-39-b830477`（以線上實際內容與 Playwright badge 驗證）。
 - [證據] Android 實機（2026-12-18，adb＋CDP，已安裝 WebAPK）：版本 `v0.2.0 #32`、footer `commit fa2cde2`；正常重新載入後 SW `controller=true`、active=activated、無 waiting、cache 含 `schedmytour-shell-0.2.0-32-fa2cde2`；香港五日遊保留 27 個景點；步驟 7 顯示 C7 2 則（2027-02-05 估計市區交通 243 分佔 41%、住宿→昂坪 25.5 km 約 86 分）、C8 0 則（使用者已以加地區後綴名稱修正座標）、C3 20 則（2.5 km 半徑與香港市區距離）；步驟 5 摘要「20 錯誤、2 警告」與跳轉按鈕正常；console／page error 0。
 - [證據] Android 實機 PWA 更新提示（2026-12-18，adb＋CDP，WebAPK）：`v0.2.0 #32` 頁面執行 `registration.update()` 後，下方出現「有新版本可用（目前 v0.2.0 #32）」＋「重新載入」／「稍後」，SW waiting=installed，新 shell cache `schedmytour-shell-0.2.0-33-173b43b` 已建立；按下「重新載入」後頁面變 `v0.2.0 #33`（footer `commit 173b43b`）、waiting 清空、active=activated、controller=true、舊 #32 shell cache 已刪除、香港五日遊仍保留 27 個景點、console／page error 0。
 
