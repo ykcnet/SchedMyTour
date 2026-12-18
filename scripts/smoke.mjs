@@ -130,6 +130,15 @@ try {
   log(`開啟 ${baseUrl}`);
   await page.goto(baseUrl, { waitUntil: 'load' });
   await page.waitForSelector('h1:has-text("我的行程")');
+  const versionBadge = (await page.locator('.app-version').innerText()).trim();
+  if (!/^v\d+\.\d+\.\d+(?: #\d+)?$/.test(versionBadge)) {
+    throw new Error(`頂欄版本標示格式異常：${versionBadge}`);
+  }
+  const footerVersion = (await page.locator('.app-footer').innerText()).trim();
+  if (!footerVersion.includes('版本序') || !footerVersion.includes('commit')) {
+    throw new Error(`頁尾版本資訊不完整：${footerVersion}`);
+  }
+  log(`版本標示：${versionBadge}｜${footerVersion}`);
 
   log('步驟 1：新增行程');
   await page.getByRole('button', { name: '新增行程' }).click();

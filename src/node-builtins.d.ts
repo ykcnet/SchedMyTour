@@ -1,0 +1,12 @@
+// 專案未安裝 @types/node；僅宣告 vite.config.ts 用到的 Node 內建模組。
+declare module 'node:fs' {
+  export function readFileSync(path: string | URL, encoding: 'utf8'): string;
+}
+
+declare module 'node:child_process' {
+  export function execFileSync(
+    file: string,
+    args: string[],
+    options: { encoding: 'utf8' },
+  ): string;
+}

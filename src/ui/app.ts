@@ -115,6 +115,7 @@ import {
   type SkeletonSegmentInput,
 } from './skeleton';
 import { computeStepStatuses, STEP_STATUS_TEXT, STEP_TITLES } from './status';
+import { formatVersionFull, formatVersionShort } from '../version';
 import {
   addManualTransfer,
   buildTransferUpdate,
@@ -365,21 +366,34 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       'header',
       { class: 'topbar no-print' },
       el(
-        'button',
-        {
-          type: 'button',
-          class: 'brand',
-          onclick: () => {
-            state.activeTripId = null;
-            state.step = 1;
-            state.editingTransferId = null;
-            state.editingLodgingSegmentId = null;
-            resetPlaceUi();
-            clearMessages();
-            render();
+        'div',
+        { class: 'brand-wrap' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'brand',
+            onclick: () => {
+              state.activeTripId = null;
+              state.step = 1;
+              state.editingTransferId = null;
+              state.editingLodgingSegmentId = null;
+              resetPlaceUi();
+              clearMessages();
+              render();
+            },
           },
-        },
-        'SchedMyTour',
+          'SchedMyTour',
+        ),
+        el(
+          'span',
+          {
+            class: 'app-version',
+            title: formatVersionFull(),
+            dataset: { appVersion: formatVersionShort() },
+          },
+          formatVersionShort(),
+        ),
       ),
       el(
         'button',
@@ -406,6 +420,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el('datalist', { id: 'tz-list' }, ...timezoneList().map((tz) => el('option', { value: tz }))),
         banner ? el('div', { class: 'shell banner-wrap no-print' }, banner) : null,
         body,
+        el('footer', { class: 'app-footer no-print', 'aria-label': '版本資訊' }, formatVersionFull()),
       ),
     );
     if (trip && state.step === 5) initStep5Maps(trip);

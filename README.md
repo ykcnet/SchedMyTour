@@ -15,6 +15,8 @@
 
 所有資料只存在瀏覽器本機（IndexedDB，備援 localStorage），不上傳伺服器、不呼叫需要 API 金鑰的服務。
 
+頂欄顯示目前版本（例如 `v0.2.0 #30`）：`#` 後為版本序（git 提交數，每次提交自動 +1），完整 semver、版本序與 commit 短碼顯示在頁尾。建置時由 `vite.config.ts` 注入；發佈時更新 `package.json` 的 `version`，沒有 git 的環境會退回 `v0.0.0`／未提供。
+
 ## 開發
 
 ```powershell
