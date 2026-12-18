@@ -97,6 +97,7 @@ import {
   distanceToAnchor,
   formatOpeningHoursText,
   movePlaceToDay,
+  movePlaceToPosition,
   removePlace,
   reorderPlace,
   suggestDayForPlace,
@@ -209,6 +210,28 @@ interface PlaceSearchState {
   error: string | null;
 }
 
+/** 景點拖曳排序的即時狀態（pointerdown/move/up/cancel） */
+interface DragState {
+  placeId: string;
+  segmentId: string;
+  sourceDate: string | null;
+  placeName: string;
+  sourceEl: HTMLElement;
+  startX: number;
+  startY: number;
+  pointerX: number;
+  pointerY: number;
+  active: boolean;
+  ghost: HTMLElement | null;
+  indicator: HTMLElement | null;
+  targetZone: HTMLElement | null;
+  targetIndex: number;
+  scrollDir: -1 | 0 | 1;
+  raf: number | null;
+  pointerId: number;
+  handle: HTMLElement;
+}
+
 interface AppState {
   trips: Trip[];
   activeTripId: string | null;
@@ -304,6 +327,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   let importParseSeq = 0;
   /** AI 行程 Markdown 匯入的查詢序號：取消或切換時讓進行中的地理編碼失效 */
   let aiImportSeq = 0;
+  /** 景點拖曳排序的即時狀態（Pointer Events） */
+  let drag: DragState | null = null;
 
   function applyPendingFocus(): void {
     if (!pendingFocusSelector) return;
@@ -355,6 +380,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   }
 
   function render(): void {
+    if (drag) cleanupDrag(); // 拖曳中若發生重新 render（切換行程等），乾淨取消
     disposeMaps();
     const trip = state.trips.find((t) => t.id === state.activeTripId) ?? null;
     const banner = state.error
@@ -1853,6 +1879,221 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
   }
 
+  // ---------- 景點拖曳排序（Pointer Events，同時支援滑鼠與觸控） ----------
+
+  const DRAG_ACTIVATE_PX = 6;
+  const AUTO_SCROLL_EDGE_PX = 56;
+
+  function startDrag(ev: PointerEvent, place: Place, segmentId: string): void {
+    if (drag || !ev.isPrimary) return; // 拖曳中或多指的第二指不覆蓋現有狀態
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return; // 僅滑鼠左鍵
+    ev.preventDefault();
+    const handle = ev.currentTarget as HTMLElement;
+    const sourceEl = handle.closest<HTMLElement>('[data-drag-item]');
+    if (!sourceEl) return;
+    try {
+      // 滑鼠拖出視窗外放開時仍能收到 pointerup，避免拖曳卡死
+      handle.setPointerCapture(ev.pointerId);
+    } catch {
+      // 不支援 pointer capture 的環境仍靠 document 監聽
+    }
+    drag = {
+      placeId: place.id,
+      segmentId,
+      sourceDate: place.assignedDate,
+      placeName: place.name,
+      sourceEl,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      pointerX: ev.clientX,
+      pointerY: ev.clientY,
+      active: false,
+      ghost: null,
+      indicator: null,
+      targetZone: null,
+      targetIndex: 0,
+      scrollDir: 0,
+      raf: null,
+      pointerId: ev.pointerId,
+      handle,
+    };
+    document.addEventListener('pointermove', onDragMove, { passive: false });
+    document.addEventListener('pointerup', onDragEnd, true);
+    document.addEventListener('pointercancel', onDragCancel, true);
+    document.addEventListener('keydown', onDragKey, true);
+  }
+
+  function activateDrag(): void {
+    if (!drag) return;
+    drag.active = true;
+    const ghost = el('div', { class: 'drag-ghost' }, drag.placeName);
+    ghost.style.left = `${drag.pointerX}px`;
+    ghost.style.top = `${drag.pointerY}px`;
+    document.body.append(ghost);
+    drag.ghost = ghost;
+    drag.indicator = el('div', { class: 'drop-indicator' });
+    document.body.append(drag.indicator);
+    drag.sourceEl.classList.add('dragging');
+    drag.raf = requestAnimationFrame(dragLoop);
+  }
+
+  function dragLoop(): void {
+    if (!drag || !drag.active) return;
+    if (drag.scrollDir !== 0) window.scrollBy(0, drag.scrollDir * 16);
+    updateDropTarget();
+    drag.raf = requestAnimationFrame(dragLoop);
+  }
+
+  function onDragMove(ev: PointerEvent): void {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    ev.preventDefault();
+    if (!drag.active) {
+      if (Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) < DRAG_ACTIVATE_PX) return;
+      activateDrag();
+    }
+    drag.pointerX = ev.clientX;
+    drag.pointerY = ev.clientY;
+    if (drag.ghost) {
+      drag.ghost.style.left = `${ev.clientX}px`;
+      drag.ghost.style.top = `${ev.clientY}px`;
+    }
+    if (ev.clientY < AUTO_SCROLL_EDGE_PX) drag.scrollDir = -1;
+    else if (ev.clientY > window.innerHeight - AUTO_SCROLL_EDGE_PX) drag.scrollDir = 1;
+    else drag.scrollDir = 0;
+  }
+
+  interface DropTarget {
+    zone: HTMLElement;
+    date: string | null;
+    index: number;
+  }
+
+  function resolveDropTarget(x: number, y: number): DropTarget | null {
+    if (!drag) return null;
+    const elUnder = document.elementFromPoint(x, y);
+    const zone = (elUnder?.closest?.('[data-drop-zone]') ?? null) as HTMLElement | null;
+    if (!zone || zone.dataset.segmentId !== drag.segmentId) return null;
+    const isPool = zone.dataset.dropZone === 'pool';
+    const date = isPool ? null : (zone.dataset.date ?? null);
+    if (!isPool && date === null) return null; // 日期區缺 data-date 不誤當候選池
+    const items = Array.from(zone.querySelectorAll<HTMLElement>('[data-drag-item]')).filter(
+      (item) => item.dataset.dragId !== drag!.placeId,
+    );
+    let index = items.length;
+    for (let i = 0; i < items.length; i++) {
+      const rect = items[i]!.getBoundingClientRect();
+      if (y < rect.top + rect.height / 2) {
+        index = i;
+        break;
+      }
+    }
+    return { zone, date, index };
+  }
+
+  function updateDropTarget(): void {
+    if (!drag) return;
+    const target = resolveDropTarget(drag.pointerX, drag.pointerY);
+    if (drag.targetZone && drag.targetZone !== target?.zone) {
+      drag.targetZone.classList.remove('drop-active');
+    }
+    drag.targetZone = target?.zone ?? null;
+    drag.targetIndex = target?.index ?? 0;
+    if (target) target.zone.classList.add('drop-active');
+    positionIndicator(target);
+  }
+
+  function positionIndicator(target: DropTarget | null): void {
+    if (!drag?.indicator) return;
+    if (!target || target.date === null) {
+      drag.indicator.style.display = 'none';
+      return;
+    }
+    const zoneRect = target.zone.getBoundingClientRect();
+    const items = Array.from(target.zone.querySelectorAll<HTMLElement>('[data-drag-item]')).filter(
+      (item) => item.dataset.dragId !== drag!.placeId,
+    );
+    let top: number;
+    if (target.index < items.length) {
+      top = items[target.index]!.getBoundingClientRect().top;
+    } else if (items.length > 0) {
+      top = items[items.length - 1]!.getBoundingClientRect().bottom;
+    } else {
+      top = zoneRect.top + 4;
+    }
+    drag.indicator.style.display = 'block';
+    drag.indicator.style.top = `${top}px`;
+    drag.indicator.style.left = `${zoneRect.left}px`;
+    drag.indicator.style.width = `${zoneRect.width}px`;
+  }
+
+  function onDragEnd(ev: PointerEvent): void {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    const target = drag.active ? resolveDropTarget(ev.clientX, ev.clientY) : null;
+    endDrag(target, true);
+  }
+
+  function onDragCancel(ev: PointerEvent): void {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    endDrag(null, false);
+  }
+
+  function onDragKey(ev: KeyboardEvent): void {
+    if (ev.key === 'Escape') endDrag(null, false);
+  }
+
+  function endDrag(target: DropTarget | null, commit: boolean): void {
+    const d = drag;
+    if (!d) return;
+    const placeId = d.placeId;
+    const sourceDate = d.sourceDate;
+    const name = d.placeName;
+    cleanupDrag();
+    if (commit && target) void commitDrop(placeId, sourceDate, name, target.date, target.index);
+  }
+
+  function cleanupDrag(): void {
+    const d = drag;
+    if (!d) return;
+    document.removeEventListener('pointermove', onDragMove);
+    document.removeEventListener('pointerup', onDragEnd, true);
+    document.removeEventListener('pointercancel', onDragCancel, true);
+    document.removeEventListener('keydown', onDragKey, true);
+    if (d.raf !== null) cancelAnimationFrame(d.raf);
+    try {
+      if (d.handle.hasPointerCapture(d.pointerId)) d.handle.releasePointerCapture(d.pointerId);
+    } catch {
+      // 元素已移除或 capture 已釋放時忽略
+    }
+    d.ghost?.remove();
+    d.indicator?.remove();
+    d.sourceEl.classList.remove('dragging');
+    d.targetZone?.classList.remove('drop-active');
+    drag = null;
+  }
+
+  async function commitDrop(
+    placeId: string,
+    sourceDate: string | null,
+    name: string,
+    date: string | null,
+    index: number,
+  ): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    try {
+      const updated = movePlaceToPosition(trip, placeId, date, index);
+      if (!updated) return; // 無變更（同位置）不存檔
+      let notice: string;
+      if (date === null) notice = `已將「${name}」移回候選池`;
+      else if (sourceDate === date) notice = `已調整「${name}」順序`;
+      else notice = `已將「${name}」移到 ${date}`;
+      await saveTripUpdate(updated, notice);
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
+  }
+
   async function handleDeletePlace(place: Place): Promise<void> {
     if (!window.confirm(`確定刪除景點「${place.name}」？此動作無法復原。`)) return;
     const trip = currentTrip();
@@ -2900,8 +3141,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       box.append(renderDayTripForm(trip, segment, date, editingDayTrip));
     }
 
+    const dropZone = el('div', {
+      class: 'day-drop-zone',
+      dataset: { dropZone: 'day', date, segmentId: segment.id },
+    });
     if (assigned.length === 0) {
-      box.append(el('p', { class: 'meta' }, '尚未安排景點'));
+      dropZone.append(el('p', { class: 'meta day-drop-hint' }, '拖曳到這裡安排景點'));
     } else {
       const list = el('ol', { class: 'assigned-list' });
       for (const place of assigned) {
@@ -2915,7 +3160,19 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         list.append(
           el(
             'li',
-            { class: 'assigned-item' },
+            { class: 'assigned-item', dataset: { dragItem: 'true', dragId: place.id } },
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'drag-handle',
+                tabindex: -1,
+                'aria-label': `拖曳排序：${place.name}`,
+                title: '拖曳調整順序或移到其他日期（鍵盤請用 ↑／↓ 按鈕）',
+                onpointerdown: (ev) => startDrag(ev, place, segment.id),
+              },
+              '⠿',
+            ),
             el(
               'div',
               { class: 'assigned-info' },
@@ -2963,14 +3220,18 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           ),
         );
       }
-      box.append(list);
+      dropZone.append(list);
     }
+    box.append(dropZone);
     return box;
   }
 
   function renderCandidatePool(_trip: Trip, segment: Segment): HTMLElement {
     const unassigned = segment.places.filter((p) => p.assignedDate === null);
-    const box = el('div', { class: 'pool-box' }, el('h4', {}, `候選池（未分配 ${unassigned.length}）`));
+    const box = el('div', {
+      class: 'pool-box',
+      dataset: { dropZone: 'pool', segmentId: segment.id },
+    }, el('h4', {}, `候選池（未分配 ${unassigned.length}）`));
     if (unassigned.length === 0) {
       box.append(el('p', { class: 'meta' }, '候選池目前沒有未分配景點。'));
       return box;
@@ -3008,7 +3269,19 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       box.append(
         el(
           'div',
-          { class: 'pool-item' },
+          { class: 'pool-item', dataset: { dragItem: 'true', dragId: place.id } },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'drag-handle',
+              tabindex: -1,
+              'aria-label': `拖曳「${place.name}」到日期清單`,
+              title: '拖到日期清單以安排景點（鍵盤請用「分配到…」選單）',
+              onpointerdown: (ev) => startDrag(ev, place, segment.id),
+            },
+            '⠿',
+          ),
           el(
             'div',
             { class: 'assigned-info' },

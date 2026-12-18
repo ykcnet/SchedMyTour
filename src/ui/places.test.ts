@@ -9,6 +9,7 @@ import {
   distanceToAnchor,
   formatOpeningHoursText,
   movePlaceToDay,
+  movePlaceToPosition,
   parseOpeningHoursText,
   removePlace,
   reorderPlace,
@@ -248,6 +249,123 @@ describe('每日分配、順序與刪除', () => {
     expect(trip.segments[0]!.places).toHaveLength(2);
     ok(updated);
     expect(() => removePlace(trip, 'missing')).toThrow('找不到景點');
+  });
+});
+
+describe('movePlaceToPosition 拖曳定位', () => {
+  function placeOnDate(trip: ReturnType<typeof makeTrip>, name: string, date: string, order: number) {
+    const seg = trip.segments[0]!;
+    const place = createPlace({ segmentId: seg.id, name, coord: { lat: 35.68, lng: 139.76 }, assignedDate: date, order });
+    seg.places.push(place);
+    return place;
+  }
+
+  const orderOf = (trip: ReturnType<typeof makeTrip>, date: string): string[] =>
+    trip.segments[0]!.places
+      .filter((p) => p.assignedDate === date)
+      .sort((a, b) => a.order! - b.order!)
+      .map((p) => p.name);
+
+  it('同日往後移多格、往前移', () => {
+    const trip = makeTrip();
+    const a = placeOnDate(trip, 'A', '2026-04-02', 1);
+    placeOnDate(trip, 'B', '2026-04-02', 2);
+    const c = placeOnDate(trip, 'C', '2026-04-02', 3);
+
+    const movedBack = movePlaceToPosition(trip, a.id, '2026-04-02', 2)!;
+    expect(orderOf(movedBack, '2026-04-02')).toEqual(['B', 'C', 'A']);
+    // orders 連續重編 1..n
+    expect(
+      movedBack.segments[0]!.places
+        .filter((p) => p.assignedDate === '2026-04-02')
+        .sort((x, y) => x.order! - y.order!)
+        .map((p) => p.order),
+    ).toEqual([1, 2, 3]);
+
+    const movedFront = movePlaceToPosition(movedBack, c.id, '2026-04-02', 0)!;
+    expect(orderOf(movedFront, '2026-04-02')).toEqual(['C', 'B', 'A']);
+  });
+
+  it('index clamp：負數到最前、超大到尾端', () => {
+    const trip = makeTrip();
+    placeOnDate(trip, 'A', '2026-04-02', 1);
+    const b = placeOnDate(trip, 'B', '2026-04-02', 2);
+    const c = placeOnDate(trip, 'C', '2026-04-02', 3);
+
+    let updated = movePlaceToPosition(trip, b.id, '2026-04-02', 99)!;
+    expect(orderOf(updated, '2026-04-02')).toEqual(['A', 'C', 'B']);
+
+    updated = movePlaceToPosition(updated, c.id, '2026-04-02', -5)!;
+    expect(orderOf(updated, '2026-04-02')).toEqual(['C', 'A', 'B']);
+  });
+
+  it('同位置（或等效位置）回 null，不 mutate 輸入', () => {
+    const trip = makeTrip();
+    const a = placeOnDate(trip, 'A', '2026-04-02', 1);
+    const b = placeOnDate(trip, 'B', '2026-04-02', 2);
+    const before = structuredClone(trip);
+    expect(movePlaceToPosition(trip, a.id, '2026-04-02', 0)).toBeNull();
+    expect(movePlaceToPosition(trip, b.id, '2026-04-02', 1)).toBeNull();
+    expect(trip).toEqual(before);
+  });
+
+  it('跨日移到空目標日；來源日重編', () => {
+    const trip = makeTrip();
+    const a = placeOnDate(trip, 'A', '2026-04-02', 1);
+    const updated = movePlaceToPosition(trip, a.id, '2026-04-03', 0)!;
+    expect(updated.segments[0]!.places.find((p) => p.id === a.id)).toMatchObject({
+      assignedDate: '2026-04-03',
+      order: 1,
+    });
+    expect(updated.segments[0]!.places.filter((p) => p.assignedDate === '2026-04-02')).toEqual([]);
+  });
+
+  it('跨日插到有既有景點的日期指定位置', () => {
+    const trip = makeTrip();
+    const a = placeOnDate(trip, 'A', '2026-04-02', 1);
+    const updated = movePlaceToPosition(trip, a.id, '2026-04-01', 1)!;
+    expect(orderOf(updated, '2026-04-01')).toEqual(['東京站', 'A', '銀座']);
+    expect(orderOf(updated, '2026-04-02')).toEqual([]);
+  });
+
+  it('候選池 → 指定日指定位置', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const a = createPlace({ segmentId: seg.id, name: 'A', coord: { lat: 35.68, lng: 139.76 } });
+    seg.places.push(a);
+    const updated = movePlaceToPosition(trip, a.id, '2026-04-01', 1)!;
+    expect(orderOf(updated, '2026-04-01')).toEqual(['東京站', 'A', '銀座']);
+  });
+
+  it('指定日 → 候選池；已在候選池再移回回 null', () => {
+    const trip = makeTrip();
+    const a = placeOnDate(trip, 'A', '2026-04-02', 1);
+    const updated = movePlaceToPosition(trip, a.id, null, 0)!;
+    expect(updated.segments[0]!.places.find((p) => p.id === a.id)).toMatchObject({
+      assignedDate: null,
+      order: null,
+    });
+    expect(movePlaceToPosition(updated, a.id, null, 0)).toBeNull();
+  });
+
+  it('無效日期或找不到景點拋錯', () => {
+    const trip = makeTrip();
+    const a = placeOnDate(trip, 'A', '2026-04-02', 1);
+    expect(() => movePlaceToPosition(trip, a.id, '2026-04-04', 0)).toThrow('日期不在該段排程日內');
+    expect(() => movePlaceToPosition(trip, 'missing', '2026-04-02', 0)).toThrow('找不到景點');
+  });
+
+  it('非整數 index 取整、NaN 當 0 不拋錯', () => {
+    const trip = makeTrip();
+    placeOnDate(trip, 'A', '2026-04-02', 1);
+    placeOnDate(trip, 'B', '2026-04-02', 2);
+    const c = placeOnDate(trip, 'C', '2026-04-02', 3);
+
+    const truncated = movePlaceToPosition(trip, c.id, '2026-04-02', 1.9)!;
+    expect(orderOf(truncated, '2026-04-02')).toEqual(['A', 'C', 'B']);
+
+    const nanMoved = movePlaceToPosition(trip, c.id, '2026-04-02', Number.NaN)!;
+    expect(orderOf(nanMoved, '2026-04-02')).toEqual(['C', 'A', 'B']);
   });
 });
 

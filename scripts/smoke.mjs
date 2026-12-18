@@ -236,6 +236,41 @@ try {
   await page.waitForSelector('.banner-ok:has-text("已分配到 2026-04-01")');
   await page.locator('.assigned-item').filter({ hasText: '淺草寺' }).waitFor();
 
+  log('步驟 5：新增第二個景點「銀座」供拖曳排序測試');
+  await placeCard.getByRole('button', { name: '新增景點', exact: true }).click();
+  form = page.locator('[data-place-form]');
+  await form.locator('[name="name"]').fill('銀座');
+  await form.locator('[name="lat"]').fill('35.6717');
+  await form.locator('[name="lng"]').fill('139.765');
+  await form.locator('[name="stayMinutes"]').fill('60');
+  await form.getByRole('button', { name: '新增景點' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已新增景點「銀座」")');
+  await page.locator('.pool-item').filter({ hasText: '銀座' }).locator('select').selectOption('2026-04-01');
+  await page.waitForSelector('.banner-ok:has-text("已分配到 2026-04-01")');
+  await page.locator('.assigned-item').filter({ hasText: '銀座' }).waitFor();
+
+  log('步驟 5：拖曳排序（Pointer Events）— 把「銀座」拖到「淺草寺」之前');
+  {
+    const day1 = page.locator('[data-day-date="2026-04-01"]');
+    await day1.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(150);
+    const handle = day1.locator('.assigned-item').filter({ hasText: '銀座' }).locator('.drag-handle');
+    const handleBox = await handle.boundingBox();
+    const firstBox = await day1.locator('.assigned-item').first().boundingBox();
+    if (!handleBox || !firstBox) throw new Error('拖曳把手或目標項目不存在');
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+    await page.mouse.down();
+    // 先小幅移動通過拖曳啟動門檻，再移到第一項上半部（插入最前）
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2 + 10, {
+      steps: 4,
+    });
+    await page.mouse.move(firstBox.x + 24, firstBox.y + firstBox.height * 0.25, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForSelector('.banner-ok:has-text("已調整「銀座」順序")');
+    const firstItemText = await day1.locator('.assigned-item').nth(0).innerText();
+    if (!firstItemText.includes('銀座')) throw new Error(`拖曳後 4/1 首項應為銀座，實際：${firstItemText}`);
+  }
+
   log('步驟 5：AI 行程 Markdown 匯入（解析、地理編碼、草稿、分配）');
   await page.getByRole('button', { name: '匯入 AI 行程 Markdown' }).click();
   await page.locator('.ai-import-panel textarea[name="aiMdText"]').fill(

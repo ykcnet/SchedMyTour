@@ -749,6 +749,77 @@ a.btn {
   margin-bottom: 0;
 }
 
+/* 景點拖曳排序（Pointer Events） */
+.drag-handle {
+  touch-action: none;
+  cursor: grab;
+  flex: none;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.assigned-item.dragging,
+.pool-item.dragging {
+  opacity: 0.4;
+}
+
+.day-drop-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  border-radius: 8px;
+}
+
+.day-drop-zone.drop-active,
+.pool-box.drop-active {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
+.day-drop-hint {
+  margin: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 0.35rem 0.65rem;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transform: translate(-10px, -10px);
+}
+
+.drop-indicator {
+  position: fixed;
+  z-index: 999;
+  pointer-events: none;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  display: none;
+}
+
 .checkbox-field {
   display: flex;
   align-items: center;

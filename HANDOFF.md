@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能提交：`76c1167`（版本序顯示 v0.2.0、版本序 30；版本序隨每次提交自動 +1）；後續新增 PWA 更新提示（v0.2.0）；網站：https://ykcnet.github.io/SchedMyTour/
+> 最新功能：步驟 5 景點拖曳排序（本次提交部署）；前次已部署：PWA 更新提示（`fa2cde2`，版本序 32）、版本序顯示（`76c1167`）、C7／C8 與 AI 匯入草稿（`8f0ea5c`）；版本序隨每次提交自動 +1；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -152,6 +152,15 @@
   - `scripts/smoke.mjs`：SW 離線測試後以覆寫 `sw.js` 內容＋`registration.update()` 模擬新版，驗證提示出現、按「重新載入」後新 SW 啟用且提示消失。
   - 測試：28 files、295 tests passed；`tsc`、`build`、`smoke` 通過。
 
+- [已做] **步驟 5 景點拖曳排序（2026-12-18）**：
+  - `src/ui/places.ts`：新增 `movePlaceToPosition(trip, placeId, targetDate|null, targetIndex, now?)`：同日任意位置、跨日指定位置、候選池→指定日、指定日→候選池；index 自動 clamp；同位置回傳 `null` 不動 `updatedAt`；不 mutate 輸入；最後 `normalizeOrders` 將 order 重編 1..n；無效日期拋「日期不在該段排程日內」。
+  - `src/ui/app.ts`：每日清單與候選池加 `.drag-handle`（`⠿`，Pointer Events，滑鼠／觸控皆可用；移動 ≥ 6px 啟動、`touch-action: none`）；拖曳中顯示幽靈 `.drag-ghost`、插入指示 `.drop-indicator`、目標高亮 `.drop-active`；各日 `.day-drop-zone`（空日可放）與 `.pool-box[data-drop-zone="pool"]`；靠近視窗上下 56px 自動捲動（rAF）；Escape／pointercancel／切 render 可取消；放開後僅有變更才 `saveTripUpdate`（notice：「已調整「X」順序」／「已將「X」移到 date」／「已將「X」移回候選池」）；保留 ↑／↓ 按鈕。
+  - `src/ui/dom.ts`：`ElProps` 加 `onpointerdown`；`src/styles.css`：拖曳把手（36px 觸控友善）、幽靈、指示線、drop 區樣式。
+  - `src/ui/places.test.ts`：新增 9 tests（同日多格／往前、index clamp、跨日空日、候選池↔日期、同位置 no-op、無效日期、非整數／NaN index、orders 重編、原 trip 不變）。
+  - `scripts/smoke.mjs`：新增第二個景點「銀座」後，以 Playwright 滑鼠模擬 Pointer Events 把「銀座」拖到「淺草寺」前，驗證 notice「已調整「銀座」順序」與首項變成銀座。
+  - critic 修正：`movePlaceToPosition` 先擋 NaN index；`startDrag` 擋拖曳中／非 primary 指標並 `setPointerCapture`（視窗外放開不卡死、cleanup 釋放）；`onDragMove`／`onDragEnd`／`onDragCancel` 過濾 `pointerId` 防第二指干擾；候選池把手標題改「拖到日期清單」、把手加 `tabindex="-1"` 並在 title 指引鍵盤用 ↑／↓；日期區缺 `data-date` 不誤當候選池；`updateDropTarget` 移入 rAF 每幀一次降低 pointermove 開銷。
+  - 測試：28 files、304 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；版本序顯示 `76c1167`（v0.2.0・版本序 30）部署成功（workflow `50218453864`），其後含 PWA 更新提示；版本序隨每次提交自動 +1。
@@ -208,9 +217,10 @@ M:\dev\projects\schedmytour
 
 ## 最新測試與部署證據（2026-12-18）
 
-- [證據] `npx vitest run`：28 files、295 tests passed（含 `route.test.ts` 18 tests、`version.test.ts` 5 tests）。
-- [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
+- [證據] `npx vitest run`：28 files、304 tests passed（含 `route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9 tests）。
+- [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、景點拖曳排序、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
+- [證據] Android 實機（2026-12-18，adb＋CDP，已安裝 WebAPK）：版本 `v0.2.0 #32`、footer `commit fa2cde2`；正常重新載入後 SW `controller=true`、active=activated、無 waiting、cache 含 `schedmytour-shell-0.2.0-32-fa2cde2`；香港五日遊保留 27 個景點；步驟 7 顯示 C7 2 則（2027-02-05 估計市區交通 243 分佔 41%、住宿→昂坪 25.5 km 約 86 分）、C8 0 則（使用者已以加地區後綴名稱修正座標）、C3 20 則（2.5 km 半徑與香港市區距離）；步驟 5 摘要「20 錯誤、2 警告」與跳轉按鈕正常；console／page error 0。更新提示本身於 smoke 以模擬新版驗證（實機已先在 #32，尚未遇到下一次部署）。
 
 ## 指令（先 `. M:\dev\tools\env.ps1`）
 

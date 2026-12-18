@@ -312,6 +312,67 @@ export function reorderPlace(
   return updated;
 }
 
+/**
+ * 把景點移到目標日的指定位置，或移回候選池（targetDate = null）。
+ * - targetDate 非 null 時必須落在該景點所屬段的排程日內，否則拋錯。
+ * - targetIndex 是「目標日排除自己後的插入位置 0..n」，超出範圍 clamp。
+ * - 同日在原位（或等效位置）視為無變更，回傳 null 讓呼叫端不存檔。
+ * - 由候選池（assignedDate = null）拖到某日指定位置也支援。
+ * - 不 mutate 輸入 trip。
+ */
+export function movePlaceToPosition(
+  trip: Trip,
+  placeId: string,
+  targetDate: LocalDate | null,
+  targetIndex: number,
+  now: Date = new Date(),
+): Trip | null {
+  const updated = structuredClone(trip);
+  const { segment, place } = findPlaceLocation(updated, placeId);
+
+  if (targetDate === null) {
+    if (place.assignedDate === null) return null; // 已在候選池
+    place.assignedDate = null;
+    place.order = null;
+    normalizeOrders(segment.places);
+    updated.updatedAt = now.toISOString();
+    return updated;
+  }
+
+  const days = scheduleDates(segment.startDate, segment.endDate);
+  if (!days.includes(targetDate)) throw new Error('日期不在該段排程日內');
+
+  const byDate = (date: string): Place[] =>
+    segment.places
+      .filter((p) => p.assignedDate === date)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+  const targetSiblings = byDate(targetDate).filter((p) => p.id !== placeId);
+  // Number.isFinite 先擋 NaN（Math.trunc(NaN) 仍是 NaN 會讓後面索引讀取爆掉）
+  const safeIndex = Number.isFinite(targetIndex) ? Math.trunc(targetIndex) : 0;
+  const index = Math.max(0, Math.min(safeIndex, targetSiblings.length));
+
+  if (place.assignedDate === targetDate) {
+    const currentIndex = byDate(targetDate).findIndex((p) => p.id === placeId);
+    if (index === currentIndex) return null; // 同位置（或等效）→ 無變更
+  }
+
+  place.assignedDate = targetDate;
+  // 給一個落在相鄰 sibling order 之間的 order，讓 normalizeOrders 排進正確位置
+  if (targetSiblings.length === 0) {
+    place.order = 1;
+  } else if (index <= 0) {
+    place.order = (targetSiblings[0]!.order ?? 1) - 0.5;
+  } else if (index >= targetSiblings.length) {
+    place.order = (targetSiblings[targetSiblings.length - 1]!.order ?? 1) + 0.5;
+  } else {
+    place.order = ((targetSiblings[index - 1]!.order ?? 0) + (targetSiblings[index]!.order ?? 0)) / 2;
+  }
+  normalizeOrders(segment.places);
+  updated.updatedAt = now.toISOString();
+  return updated;
+}
+
 export interface DayAnchor {
   coord: Coord;
   label: string;

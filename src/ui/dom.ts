@@ -32,6 +32,8 @@ export interface ElProps {
   onchange?: (ev: Event) => void;
   onsubmit?: (ev: SubmitEvent) => void;
   oninput?: (ev: Event) => void;
+  onpointerdown?: (ev: PointerEvent) => void;
+  tabindex?: string | number;
   'aria-label'?: string;
 }
 
