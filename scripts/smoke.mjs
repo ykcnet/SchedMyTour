@@ -358,6 +358,47 @@ try {
     throw new Error('切回全部後篩選提示仍在');
   }
 
+  log('步驟 5：標籤批次編輯（加入／移除）');
+  const batchSelect = async () => {
+    await page.getByRole('checkbox', { name: '選取 銀座' }).check();
+    await page.locator('[data-day-date="2026-04-03"]').getByRole('checkbox', { name: '選取 淺草寺' }).check();
+    await page.waitForSelector('.batch-tag-bar:has-text("已選取 2 個景點")');
+  };
+  await batchSelect();
+  await page.locator('.batch-tag-bar input[name="batchTags"]').fill('美食, 夜景');
+  await page.locator('.batch-tag-bar').getByRole('button', { name: '加入標籤' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已為 2 個景點加入標籤：美食、夜景")');
+  for (const item of [
+    page.locator('[data-day-date="2026-04-01"] .assigned-item').filter({ hasText: '銀座' }),
+    page.locator('[data-day-date="2026-04-03"] .assigned-item').filter({ hasText: '淺草寺' }),
+  ]) {
+    const tagText = await item.locator('.place-tags').innerText();
+    if (!tagText.includes('美食') || !tagText.includes('夜景')) {
+      throw new Error(`批次加入標籤未套用：${tagText}`);
+    }
+  }
+  const unselectedTagText = await page
+    .locator('[data-day-date="2026-04-01"] .assigned-item')
+    .filter({ hasText: '淺草寺' })
+    .locator('.place-tags')
+    .count();
+  if (unselectedTagText !== 0) throw new Error('未選取的景點不應被加入標籤');
+  if ((await page.locator('.batch-tag-bar').count()) !== 0) throw new Error('批次操作後批次列應消失');
+
+  await batchSelect();
+  await page.locator('.batch-tag-bar input[name="batchTags"]').fill('夜景');
+  await page.locator('.batch-tag-bar').getByRole('button', { name: '移除標籤' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已從 2 個景點移除標籤：夜景")');
+  for (const item of [
+    page.locator('[data-day-date="2026-04-01"] .assigned-item').filter({ hasText: '銀座' }),
+    page.locator('[data-day-date="2026-04-03"] .assigned-item').filter({ hasText: '淺草寺' }),
+  ]) {
+    const tagText = await item.locator('.place-tags').innerText();
+    if (!tagText.includes('美食') || tagText.includes('夜景')) {
+      throw new Error(`批次移除標籤結果不正確：${tagText}`);
+    }
+  }
+
   log('步驟 6：檢查市區交通路段');
   await navTo('市區交通');
   await page.waitForSelector('h2:has-text("步驟 6：市區交通")');

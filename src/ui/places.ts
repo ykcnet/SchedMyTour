@@ -1,7 +1,7 @@
 import { haversineKm, isValidCoord } from '../check/engine';
 import { isValidTime, scheduleDates } from '../model/dates';
 import { createPlace } from '../model/factories';
-import { parseTagsText } from '../model/tags';
+import { normalizeTags, parseTagsText } from '../model/tags';
 import type {
   Coord,
   DayHours,
@@ -217,6 +217,57 @@ export function buildPlaceUpsert(
   if (existing === undefined) targetSegment.places.push(base);
   updatedTrip.updatedAt = now.toISOString();
   return updatedTrip;
+}
+
+/**
+ * 對多個景點批次加入／移除標籤。回傳新 trip 與「實際變更的景點數」；不 mutate 輸入。
+ * - tagsText 以 parseTagsText 解析；空陣列拋錯。
+ * - placeIds 去重；任一 id 不存在於行程景點中即拋「找不到景點」。
+ * - add：依現有順序＋新標籤去重，只有實際新增至少一個標籤的景點計入 changed。
+ * - remove：trim 後完全相符才移除，空結果保留 tags: []；實際移除者計入 changed。
+ * - changed > 0 才更新 updatedAt；changed === 0 時內容與 updatedAt 不變（呼叫端以 changed 判斷不存檔）。
+ */
+export function applyTagsToPlaces(
+  trip: Trip,
+  placeIds: string[],
+  tagsText: string,
+  mode: 'add' | 'remove',
+  now: Date = new Date(),
+): { trip: Trip; changed: number } {
+  const tags = parseTagsText(tagsText);
+  if (tags.length === 0) throw new Error('請輸入要加入或移除的標籤');
+
+  const ids = [...new Set(placeIds)];
+  const updated = structuredClone(trip);
+  const allIds = new Set(updated.segments.flatMap((s) => s.places.map((p) => p.id)));
+  for (const id of ids) {
+    if (!allIds.has(id)) throw new Error('找不到景點');
+  }
+  const idSet = new Set(ids);
+
+  let changed = 0;
+  for (const segment of updated.segments) {
+    for (const place of segment.places) {
+      if (!idSet.has(place.id)) continue;
+      const current = place.tags ?? [];
+      if (mode === 'add') {
+        const existing = new Set(normalizeTags(current));
+        if (!tags.some((tag) => !existing.has(tag))) continue;
+        place.tags = normalizeTags([...current, ...tags]);
+        changed++;
+      } else {
+        const tagSet = new Set(tags);
+        const normalized = normalizeTags(current);
+        const next = normalized.filter((tag) => !tagSet.has(tag));
+        if (next.length === normalized.length) continue;
+        place.tags = normalizeTags(next);
+        changed++;
+      }
+    }
+  }
+
+  if (changed > 0) updated.updatedAt = now.toISOString();
+  return { trip: updated, changed };
 }
 
 /** 刪除景點並重排同一天順序 */

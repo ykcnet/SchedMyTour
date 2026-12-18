@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：景點分類標籤已上線（`f907292`，v0.2.0・版本序 35）；前次：景點拖曳排序、景點參考半徑預設不限（`42c61d1`，版本序 34）；2026-12-18 本地未提交：PWA 圖示替換與頁面預覽 meta；網站：https://ykcnet.github.io/SchedMyTour/
+> 最新功能：PWA 圖示替換與頁面預覽 meta 已上線（`e1b9db8`，v0.2.0・版本序 36）；前次：景點分類標籤（`f907292`，版本序 35）、拖曳排序與參考半徑預設不限（`42c61d1`，版本序 34）；2026-12-18 本地未提交：景點標籤批次編輯；網站：https://ykcnet.github.io/SchedMyTour/
 
 ## 目前狀態
 
@@ -180,7 +180,7 @@
   - critic 修正：自動完成改用 `completeTagToken` 保留前段空格；標籤篩選若該標籤已不存在於段內自動視同全部（`activeTagFor`）；標籤輸入加 `id` 與 `<label for>` 關聯。
   - 測試：29 files、334 tests passed；`tsc`、`build`、`smoke` 通過。
 
-- [已做] **PWA 圖示替換與頁面預覽 meta（2026-12-18，未 commit／部署）**：
+- [已做] **PWA 圖示替換與頁面預覽 meta（2026-12-18，已部署 `e1b9db8`／版本序 36）**：
   - `public/icons/icon.svg`：向量來源（青色漸層底＋波紋、白色地圖釘＋金色勾勾、底部琥珀虛線路徑）；內容皆在 maskable 中央安全區內。
   - 以 headless Chrome 由 `icon.svg` 產出 `icon-192.png`／`icon-512.png`（any）、`icon-maskable-192.png`／`icon-maskable-512.png`（maskable）、`apple-touch-icon.png`（180×180），覆蓋舊的暫用圖示。
   - `public/manifest.webmanifest`：icons 拆成 any 192／512 與 maskable 192／512 四個項目。
@@ -189,9 +189,18 @@
   - `scripts/smoke.mjs`：MIME 加 `.svg`，開頭驗證 manifest 各圖示可讀取。
   - 測試：29 files、334 tests passed；`tsc`、`build`、`smoke` 通過。
 
+- [已做] **景點標籤批次編輯（2026-12-18，未 commit／部署）**：
+  - `src/ui/places.ts`：新增 `applyTagsToPlaces(trip, placeIds, tagsText, mode: 'add' | 'remove', now?)` → `{ trip, changed }`；空標籤／不存在的 id 拋錯；add 去重（既有順序＋新標籤）、remove 完全相符（trim）且空陣列保留 `tags: []`；只有實際變更的景點計入 `changed`；`changed > 0` 才更新 `updatedAt`；不 mutate 輸入；只 clone 不支援跨 trip。
+  - `src/ui/app.ts`：`AppState` 加 `placeSelections`（segmentId→選取 id）、`batchTagTexts`（每段輸入草稿；`oninput` 不 render）；`resetPlaceUi()` 清空。每日 `.assigned-item` 與候選池 `.pool-item` 前加 `.place-select` checkbox（`aria-label="選取 {name}"`）；有效選取 helper `validPlaceSelection` 自動忽略已刪除 id；該段選取 ≥1 顯示 `.batch-tag-bar`（「已選取 N 個景點」、`input[name="batchTags"]`＋datalist 常用／自訂標籤、`加入標籤`／`移除標籤`／`清除選取`）；`handleBatchTag` 呼叫純函式，成功 notice `已為 N 個景點加入標籤：…`／`已從 N 個景點移除標籤：…` 並清空選取與草稿，無變更顯示「沒有變更…」不存檔，錯誤顯示 banner；點標籤篩選清空該段選取。
+  - `src/styles.css`：`.place-select`（24px、accent-color）、`.batch-tag-bar`、`.batch-count`、`.batch-tags-input`（沿用 CSS 變數、flex wrap）。
+  - `src/ui/places.test.ts`：新增 8 tests（跨日＋候選池批次加入、部分重複、移除部分／全部、trim、no-op 不動 updatedAt、空標籤與不存在 id 錯誤、不 mutate 輸入、空 placeIds 與移除時清重複）。
+  - `scripts/smoke.mjs`：標籤篩選後新增批次編輯 flow——勾選 4/1 銀座＋4/3 淺草寺 → 批次列「已選取 2 個景點」→ 加入 `美食, 夜景` 驗證 notice 與兩景點標籤（未選的 4/1 淺草寺不變）→ 再選取移除 `夜景` 驗證 notice 與保留 `美食`。
+  - critic 修正：標籤篩選「全部」在原本無篩選時不再誤清選取（僅篩選實際變更才清）；批次成功後才清 selections／輸入草稿（`saveTripUpdate` 新增 optional onSuccess；存檔失敗保留可重試）；checkbox `aria-label` 加日期／候選池脈絡、切換後保留焦點；remove 回寫 `normalizeTags` 清重複；id 比對改用 Set；空選取早退；print 隱藏 `.place-select`／`.batch-tag-bar`／`.tag-filter`／`.drag-handle`。
+  - 測試：29 files、342 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
-1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`；版本序顯示 `76c1167`（v0.2.0・版本序 30）部署成功（workflow `50218453864`），其後含 PWA 更新提示；版本序隨每次提交自動 +1。
+1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新部署 `e1b9db8`（v0.2.0・版本序 36，PWA 圖示與頁面預覽 meta）；版本序隨每次提交自動 +1。
 2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、0 page error。
 3. 仍建議手機手動確認：Chrome 選單實際「安裝應用程式／加到主畫面」、從 Google Maps 按分享選 SchedMyTour（Web Share Target 系統分享選單）、走過地圖後斷網看已快取圖磚、匯出 ICS 匯入手機行事曆確認時區與鬧鐘。
 
@@ -200,7 +209,7 @@
 - 無規格內待作項目；如實測有問題再依回報修正。
 - iPhone Safari 加入主畫面與離線尚未實測（目前只有 Android 實機）。
 - 公開 Overpass 端點可能同時異常；已做 ovp 區域端點優先＋多個全球鏡像 fallback＋手動車站欄位，若全掛時會顯示忙碌/限流並可稍後重試。
-- 體驗可選改進：景點拖曳排序、景點分類標籤自動完成。
+- 已做體驗改進：景點拖曳排序、景點分類標籤自動完成與篩選、批次標籤編輯、PWA 更新提示、版本序顯示、正式 PWA 圖示；目前無其他必做改進。
 - 外部連結（Trip.com 以 `searchWord`、Skyscanner 以名稱 slug、Agoda 根網址參數）可能隨網站改動；城市代碼欄位可在需要時再加。
 - AI 行程 MD 匯入目前只支援固定模板（不支援自由格式 AI 輸出）。
 
@@ -245,7 +254,7 @@ M:\dev\projects\schedmytour
 
 ## 最新測試與部署證據（2026-12-18）
 
-- [證據] `npx vitest run`：29 files、334 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9 tests）。
+- [證據] `npx vitest run`：29 files、342 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9＋批次標籤 8 tests）。
 - [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、景點拖曳排序、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
 - [證據] Android 實機（2026-12-18，adb＋CDP，已安裝 WebAPK）：版本 `v0.2.0 #32`、footer `commit fa2cde2`；正常重新載入後 SW `controller=true`、active=activated、無 waiting、cache 含 `schedmytour-shell-0.2.0-32-fa2cde2`；香港五日遊保留 27 個景點；步驟 7 顯示 C7 2 則（2027-02-05 估計市區交通 243 分佔 41%、住宿→昂坪 25.5 km 約 86 分）、C8 0 則（使用者已以加地區後綴名稱修正座標）、C3 20 則（2.5 km 半徑與香港市區距離）；步驟 5 摘要「20 錯誤、2 警告」與跳轉按鈕正常；console／page error 0。

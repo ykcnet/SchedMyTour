@@ -101,6 +101,7 @@ import {
 import { buildLodgingSearchLinks } from './lodgingLinks';
 import {
   applyAssignmentSuggestion,
+  applyTagsToPlaces,
   buildPlaceUpsert,
   dayAnchor,
   distanceToAnchor,
@@ -268,6 +269,10 @@ interface AppState {
   importDraftText: string;
   /** 步驟 5 每段景點標籤篩選（segmentId → 選取標籤，null＝全部）；不持久化 */
   placeTagFilters: Record<string, string | null>;
+  /** 步驟 5 每段已選取景點 id（批次標籤編輯）；不持久化 */
+  placeSelections: Record<string, string[]>;
+  /** 步驟 5 每段批次標籤輸入草稿；不持久化（oninput 更新、不 render） */
+  batchTagTexts: Record<string, string>;
 }
 
 function errorMessage(error: unknown): string {
@@ -336,6 +341,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     sharedText: initialSharedText !== '' ? initialSharedText : null,
     importDraftText: '',
     placeTagFilters: {},
+    placeSelections: {},
+    batchTagTexts: {},
   };
 
   let activeMaps: L.Map[] = [];
@@ -390,6 +397,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     state.aiImport = null;
     state.dayTripForm = null;
     state.placeTagFilters = {};
+    state.placeSelections = {};
+    state.batchTagTexts = {};
   }
 
   function clearMessages(): void {
@@ -1791,9 +1800,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
   // ---------- 步驟 5：景點 ----------
 
-  async function saveTripUpdate(updated: Trip, notice: string): Promise<void> {
+  async function saveTripUpdate(updated: Trip, notice: string, onSuccess?: () => void): Promise<void> {
     try {
       await store.saveTrip(updated);
+      onSuccess?.();
       state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
       state.error = null;
       state.notice = notice;
@@ -3094,10 +3104,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
 
     children.push(el('div', { class: 'map-box', dataset: { mapSegment: segment.id } }));
+    const selectedIds = new Set(validPlaceSelection(segment));
     const tagFilter = renderTagFilter(segment);
     if (tagFilter) children.push(tagFilter);
-    for (const date of dates) children.push(renderDayBox(trip, segment, date));
-    children.push(renderCandidatePool(trip, segment));
+    const batchBar = renderBatchTagBar(segment, selectedIds);
+    if (batchBar) children.push(batchBar);
+    for (const date of dates) children.push(renderDayBox(trip, segment, date, selectedIds));
+    children.push(renderCandidatePool(trip, segment, selectedIds));
 
     return el('article', { class: 'card place-card', dataset: { placeCard: segment.id } }, ...children);
   }
@@ -3107,6 +3120,125 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const tag = state.placeTagFilters[segment.id] ?? null;
     if (!tag) return null;
     return collectPlaceTags(segment.places).includes(tag) ? tag : null;
+  }
+
+  /** 該段目前有效選取：只保留仍存在於 segment.places 的 id（排除已刪除殘留） */
+  function validPlaceSelection(segment: Segment): string[] {
+    const ids = new Set(segment.places.map((p) => p.id));
+    return (state.placeSelections[segment.id] ?? []).filter((id) => ids.has(id));
+  }
+
+  function placeSelectCheckbox(segment: Segment, place: Place, selectedIds: Set<string>): HTMLElement {
+    const selector = `[data-place-select="${place.id}"]`;
+    return el('input', {
+      type: 'checkbox',
+      class: 'place-select',
+      'aria-label': `選取 ${place.name}（${place.assignedDate ?? '候選池'}）`,
+      checked: selectedIds.has(place.id),
+      dataset: { placeSelect: place.id },
+      onchange: (ev) => {
+        const checked = (ev.target as HTMLInputElement).checked;
+        const current = state.placeSelections[segment.id] ?? [];
+        state.placeSelections[segment.id] = checked
+          ? (current.includes(place.id) ? current : [...current, place.id])
+          : current.filter((id) => id !== place.id);
+        render();
+        // 重建 DOM 後把焦點還給同一核取方塊，避免鍵盤連續勾選時焦點掉回 body
+        root.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+      },
+    });
+  }
+
+  /** 批次標籤列：有效選取 ≥ 1 才顯示；放在標籤篩選列之後、每日清單之前 */
+  function renderBatchTagBar(segment: Segment, selectedIds: Set<string>): HTMLElement | null {
+    if (selectedIds.size === 0) return null;
+    const commonSet = new Set<string>(COMMON_PLACE_TAGS);
+    const customTags = collectPlaceTags(segment.places)
+      .filter((tag) => !commonSet.has(tag))
+      .sort((a, b) => a.localeCompare(b));
+    const datalistId = `batch-tag-list-${segment.id}`;
+    const value = state.batchTagTexts[segment.id] ?? '';
+    const input = el('input', {
+      type: 'text',
+      name: 'batchTags',
+      class: 'batch-tags-input',
+      placeholder: '批次標籤，逗號分隔（例：美食, 購物）',
+      list: datalistId,
+      value,
+      oninput: (ev) => {
+        state.batchTagTexts[segment.id] = (ev.target as HTMLInputElement).value;
+      },
+    });
+    const action = (label: string, mode: 'add' | 'remove'): HTMLElement =>
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-sm',
+          'aria-label': `${label}（作用於已選取景點）`,
+          onclick: () => void handleBatchTag(segment.id, mode),
+        },
+        label,
+      );
+    const clear = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-sm btn-ghost',
+        onclick: () => {
+          state.placeSelections[segment.id] = [];
+          state.batchTagTexts[segment.id] = '';
+          render();
+        },
+      },
+      '清除選取',
+    );
+    return el(
+      'div',
+      { class: 'batch-tag-bar', role: 'group', 'aria-label': '批次標籤編輯' },
+      el('span', { class: 'batch-count' }, `已選取 ${selectedIds.size} 個景點`),
+      input,
+      el('datalist', { id: datalistId }, ...COMMON_PLACE_TAGS.map((tag) => el('option', { value: tag })), ...customTags.map((tag) => el('option', { value: tag }))),
+      action('加入標籤', 'add'),
+      action('移除標籤', 'remove'),
+      clear,
+    );
+  }
+
+  async function handleBatchTag(segmentId: string, mode: 'add' | 'remove'): Promise<void> {
+    const trip = currentTrip();
+    if (!trip) return;
+    const segment = trip.segments.find((s) => s.id === segmentId);
+    if (!segment) return;
+    const selected = validPlaceSelection(segment);
+    if (selected.length === 0) {
+      state.error = '請先選取景點';
+      render();
+      return;
+    }
+    const tagsText = state.batchTagTexts[segmentId] ?? '';
+    try {
+      const { trip: updated, changed } = applyTagsToPlaces(trip, selected, tagsText, mode);
+      const parsed = parseTagsText(tagsText);
+      if (changed > 0) {
+        const notice =
+          mode === 'add'
+            ? `已為 ${changed} 個景點加入標籤：${parsed.join('、')}`
+            : `已從 ${changed} 個景點移除標籤：${parsed.join('、')}`;
+        await saveTripUpdate(updated, notice, () => {
+          // 寫入成功後才清空選取與草稿；存檔失敗保留讓使用者重試
+          state.placeSelections[segmentId] = [];
+          state.batchTagTexts[segmentId] = '';
+        });
+      } else {
+        state.error = null;
+        state.notice = mode === 'add' ? '沒有變更（所選景點已含這些標籤）' : '沒有變更（所選景點沒有這些標籤）';
+        render();
+      }
+    } catch (error) {
+      state.error = errorMessage(error);
+      render();
+    }
   }
 
   /** 段卡片標籤篩選列：全部＋該段（含候選池）出現過的標籤；點擊切換、同標籤再點回全部 */
@@ -3126,7 +3258,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           class: 'btn btn-sm tag-filter-btn' + (active === tag ? ' is-active' : ''),
           'aria-pressed': active === tag ? 'true' : 'false',
           onclick: () => {
-            state.placeTagFilters[segment.id] = active === tag ? null : tag;
+            const next = active === tag ? null : tag;
+            // 只在篩選實際改變時清空選取；本來就沒有篩選時按「全部」不應誤清
+            if (next !== active) state.placeSelections[segment.id] = [];
+            state.placeTagFilters[segment.id] = next;
             render();
           },
         },
@@ -3146,7 +3281,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     return box;
   }
 
-  function renderDayBox(trip: Trip, segment: Segment, date: string): HTMLElement {
+  function renderDayBox(
+    trip: Trip,
+    segment: Segment,
+    date: string,
+    selectedIds: Set<string>,
+  ): HTMLElement {
     const dayTrip = segment.dayTrips.find((d) => d.date === date);
     const activeTag = activeTagFor(segment);
     const allAssigned = segment.places
@@ -3256,6 +3396,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           el(
             'li',
             { class: 'assigned-item', dataset: { dragItem: 'true', dragId: place.id } },
+            placeSelectCheckbox(segment, place, selectedIds),
             el(
               'button',
               {
@@ -3335,7 +3476,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     return box;
   }
 
-  function renderCandidatePool(_trip: Trip, segment: Segment): HTMLElement {
+  function renderCandidatePool(
+    _trip: Trip,
+    segment: Segment,
+    selectedIds: Set<string>,
+  ): HTMLElement {
     const activeTag = activeTagFor(segment);
     const filterActive = activeTag !== null;
     const unassigned = segment.places.filter((p) => p.assignedDate === null);
@@ -3386,6 +3531,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'div',
           { class: 'pool-item', dataset: { dragItem: 'true', dragId: place.id } },
+          placeSelectCheckbox(segment, place, selectedIds),
           el(
             'button',
             {

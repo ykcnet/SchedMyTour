@@ -5,6 +5,7 @@ import { buildExportFile } from '../storage/export';
 import { makeTrip } from '../test/fixtures';
 import {
   applyAssignmentSuggestion,
+  applyTagsToPlaces,
   buildPlaceUpsert,
   distanceToAnchor,
   formatOpeningHoursText,
@@ -483,5 +484,133 @@ describe('中心點、分群與建議分配', () => {
     expect(assigned).toBe(0);
     expect(updated.segments[0]!.places.find((p) => p.id === place.id)!.assignedDate).toBeNull();
     expect(() => applyAssignmentSuggestion(trip, 'missing')).toThrow('找不到');
+  });
+});
+
+describe('景點標籤批次編輯', () => {
+  function placeOn(trip: ReturnType<typeof makeTrip>, name: string, tags: string[]) {
+    const seg = trip.segments[0]!;
+    const place = createPlace({ segmentId: seg.id, name, coord: { lat: 35.68, lng: 139.76 } });
+    place.tags = tags;
+    seg.places.push(place);
+    return place;
+  }
+
+  it('跨日＋候選池多選加入，未選景點與順序不受影響', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const tokyo = seg.places.find((p) => p.name === '東京站')!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    const pool = placeOn(trip, '候選A', []);
+    const before = structuredClone(trip);
+
+    const { trip: updated, changed } = applyTagsToPlaces(
+      trip,
+      [tokyo.id, ginza.id, pool.id],
+      '美食, 夜景',
+      'add',
+      new Date('2026-05-01T00:00:00Z'),
+    );
+    expect(changed).toBe(3);
+    const find = (id: string) => updated.segments[0]!.places.find((p) => p.id === id)!;
+    expect(find(tokyo.id).tags).toEqual(['美食', '夜景']);
+    expect(find(ginza.id).tags).toEqual(['美食', '夜景']);
+    expect(find(pool.id).tags).toEqual(['美食', '夜景']);
+    // 未選景點與分配日期／順序不變
+    const kyoto = updated.segments[1]!.places.find((p) => p.name === '京都塔')!;
+    expect(kyoto.tags).toEqual([]);
+    expect(find(tokyo.id)).toMatchObject({ assignedDate: '2026-04-01', order: 1 });
+    expect(find(ginza.id)).toMatchObject({ assignedDate: '2026-04-01', order: 2 });
+    expect(find(pool.id).assignedDate).toBeNull();
+    expect(updated.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(trip).toEqual(before);
+  });
+
+  it('已含部分標籤只補新增；重複標籤不重複加', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    ginza.tags = ['美食', '購物'];
+
+    const { trip: updated, changed } = applyTagsToPlaces(trip, [ginza.id], '美食, 夜景, 美食', 'add');
+    expect(changed).toBe(1);
+    expect(updated.segments[0]!.places.find((p) => p.id === ginza.id)!.tags).toEqual([
+      '美食',
+      '購物',
+      '夜景',
+    ]);
+  });
+
+  it('移除部分標籤；移除全部後保留 tags: []', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    ginza.tags = ['美食', '夜景', '購物'];
+
+    const partial = applyTagsToPlaces(trip, [ginza.id], '夜景', 'remove');
+    expect(partial.changed).toBe(1);
+    expect(partial.trip.segments[0]!.places.find((p) => p.id === ginza.id)!.tags).toEqual(['美食', '購物']);
+
+    const all = applyTagsToPlaces(trip, [ginza.id], '美食, 夜景, 購物', 'remove');
+    expect(all.changed).toBe(1);
+    expect(all.trip.segments[0]!.places.find((p) => p.id === ginza.id)!.tags).toEqual([]);
+  });
+
+  it('trim 後完全相符才移除', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    ginza.tags = [' 美食 ', '購物'];
+
+    const { trip: updated, changed } = applyTagsToPlaces(trip, [ginza.id], '美食', 'remove');
+    expect(changed).toBe(1);
+    expect(updated.segments[0]!.places.find((p) => p.id === ginza.id)!.tags).toEqual(['購物']);
+  });
+
+  it('無變更時 changed=0 且 updatedAt 不變、內容相等', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    ginza.tags = ['美食'];
+    trip.updatedAt = '2026-01-01T00:00:00.000Z';
+
+    const addNoop = applyTagsToPlaces(trip, [ginza.id], '美食', 'add', new Date('2026-05-01T00:00:00Z'));
+    expect(addNoop.changed).toBe(0);
+    expect(addNoop.trip.updatedAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(addNoop.trip).toEqual(trip);
+
+    const removeNoop = applyTagsToPlaces(trip, [ginza.id], '夜景', 'remove', new Date('2026-05-01T00:00:00Z'));
+    expect(removeNoop.changed).toBe(0);
+    expect(removeNoop.trip.updatedAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(removeNoop.trip).toEqual(trip);
+  });
+
+  it('空 tagsText 拋錯（訊息含「標籤」）', () => {
+    const trip = makeTrip();
+    const id = trip.segments[0]!.places[0]!.id;
+    expect(() => applyTagsToPlaces(trip, [id], '  ', 'add')).toThrow('標籤');
+    expect(() => applyTagsToPlaces(trip, [id], ',,', 'remove')).toThrow('標籤');
+  });
+
+  it('不存在的 id 拋錯（含部分存在）', () => {
+    const trip = makeTrip();
+    const id = trip.segments[0]!.places[0]!.id;
+    expect(() => applyTagsToPlaces(trip, ['missing'], '美食', 'add')).toThrow('找不到景點');
+    expect(() => applyTagsToPlaces(trip, [id, 'missing'], '美食', 'add')).toThrow('找不到景點');
+  });
+
+  it('空 placeIds 回 changed=0 不動 updatedAt；移除時清掉重複與空白', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const ginza = seg.places.find((p) => p.name === '銀座')!;
+    trip.updatedAt = '2026-01-01T00:00:00.000Z';
+    const empty = applyTagsToPlaces(trip, [], '美食', 'add', new Date('2026-05-01T00:00:00Z'));
+    expect(empty.changed).toBe(0);
+    expect(empty.trip.updatedAt).toBe('2026-01-01T00:00:00.000Z');
+
+    ginza.tags = ['美食', ' 美食 ', '購物'];
+    const removed = applyTagsToPlaces(trip, [ginza.id], '購物', 'remove');
+    expect(removed.changed).toBe(1);
+    expect(removed.trip.segments[0]!.places.find((p) => p.id === ginza.id)!.tags).toEqual(['美食']);
   });
 });
