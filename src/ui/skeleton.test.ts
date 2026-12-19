@@ -22,7 +22,7 @@ function toInput(trip: Trip, overrides: Partial<SkeletonInput> = {}): SkeletonIn
     primaryCurrency: trip.primaryCurrency,
     exchangeRates: { ...trip.exchangeRates },
     totalBudget: trip.totalBudget ?? null,
-    dailyMaxMinutes: trip.dailyMaxMinutes ?? 600,
+    dailyMaxMinutes: trip.dailyMaxMinutes ?? null,
     dayStartTime: trip.dayStartTime ?? '09:00',
     segments: trip.segments.map((s) => ({
       id: s.id,
@@ -76,6 +76,14 @@ describe('骨架更新（4.10 編輯連動）', () => {
     expect(updated.segments[0]!.placeRadiusKm).toBe(4);
     // 去程節點預填名稱同步更新
     expect(updated.transfers[0]!.originName).toBe('高雄');
+  });
+
+  it('每日活動時數上限可清為 null（不設限）並通過驗證', () => {
+    const trip = makeTrip();
+    const input = toInput(trip, { dailyMaxMinutes: null });
+    expect(validateSkeletonUpdate(trip, input)).toEqual([]);
+    const { trip: updated } = buildSkeletonUpdate(trip, input);
+    expect(updated.dailyMaxMinutes).toBeNull();
   });
 
   it('縮短段日期：超出窗口的已分配景點移回候選池、DayTrip 刪除並回報摘要', () => {

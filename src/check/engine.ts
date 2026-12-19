@@ -12,7 +12,6 @@ import {
   segmentScheduleDates,
   weekdayOf,
 } from '../model/dates';
-import { DEFAULT_DAILY_MAX_MINUTES } from '../model/factories';
 import type {
   CheckResult,
   Coord,
@@ -480,9 +479,9 @@ function checkC3(trip: Trip): CheckResult[] {
 
 function checkC4(trip: Trip): CheckResult[] {
   const out: CheckResult[] = [];
-  const maxMinutes = isPositiveNumber(trip.dailyMaxMinutes)
-    ? trip.dailyMaxMinutes
-    : DEFAULT_DAILY_MAX_MINUTES;
+  // 未填每日上限（null／undefined／非正數）= 不設限，略過 C4 每日活動時數上限檢查
+  if (!isPositiveNumber(trip.dailyMaxMinutes)) return out;
+  const maxMinutes = trip.dailyMaxMinutes;
   const allTimes = completeTransferTimes(trip);
 
   for (const seg of trip.segments) {

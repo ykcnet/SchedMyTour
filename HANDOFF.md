@@ -246,6 +246,12 @@
   - 測試：29 files、381 tests passed；`tsc`、`build`、`smoke` 通過。critic 審查後修正：C9 抽離 `boundary.ts`／`dayTiming.ts` 去除循環 import、補 C9 單日/缺 Transfer/同時間/缺停留等邊界測試、`aiItinerary.test` helper 改用 `isSegmentScheduleDate`、步驟 5 段摘要改顯示實際排程日範圍（尾段含退房／回程日）。
   - Android 實機（WebAPK `v0.2.0 #53`）：香港五日遊步驟 5 顯示 `排程日 2027-02-03 ～ 2027-02-07（含退房／回程日 2027-02-07）`；打開既有 AI 草稿預覽，`2027-02-07` 顯示「對應段：香港」且可新增景點（草稿新檔 25 個景點：新增 4、不變 18、略過 3，略過者為 Nominatim 查無座標／未解析）；預覽同時顯示 C9 首日「10:10 抵達，但行程預估 09:08 抵達蓮香樓」error，以及 C9 回程日「21:10 出發，但預估翌日 20:28 離開帝苑餅店」error（該草稿帝苑餅店座標被 Nominatim 誤配到屏東，C8 也同步顯示）；未按確認套用，重新載入後草稿仍在。
 
+- [已做] **每日活動時數上限恢復「留空＝不設限」（2026-12-19，未 commit／部署）**：
+  - `src/model/types.ts`：`Trip.dailyMaxMinutes?: number | null`；`src/model/validate.ts` 允許 `null`／缺省，`0`／負數仍驗證失敗並提示「不限請填 null」。
+  - `src/check/engine.ts`：`checkC4` 開頭若 `dailyMaxMinutes` 非正數（`null`／`undefined`／`<=0`）直接回傳空結果（不執行每日上限、缺停留、當日往返未填等 C4 檢查）；C7 未設上限時仍以預設 600 分鐘估算 30% 門檻。
+  - `src/ui/skeleton.ts`／`src/ui/app.ts`：`SkeletonInput.dailyMaxMinutes` 改 `number | null`；步驟 2 欄位改「每日活動時數上限（小時，留空＝不設限）」，移除 `required`、加 `placeholder="不設限"`、`null` 顯示空白；送出時空白存 `null`，有值須有限正數且換算分鐘 >0。
+  - 測試：`validate.test.ts`（null／缺省合法、0／負數無效）、`engine.test.ts`（C4 null／undefined 不產生 C4）、`skeleton.test.ts`（清為 null 可保存並通過驗證）；29 files、384 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `8b6722b`（v0.2.0・版本序 53，尾段回程日排程＋C9 首末日衝突檢查＋AI 日期標題變體解析）；版本序隨每次提交自動 +1。

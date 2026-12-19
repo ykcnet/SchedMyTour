@@ -25,7 +25,7 @@ export interface SkeletonInput {
   primaryCurrency: string;
   exchangeRates: Record<string, number>;
   totalBudget: number | null;
-  dailyMaxMinutes: number;
+  dailyMaxMinutes: number | null;
   dayStartTime: string;
   segments: SkeletonSegmentInput[];
 }

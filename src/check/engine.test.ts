@@ -513,6 +513,17 @@ describe('C4 每日活動時數', () => {
     ).toBe(true);
   });
 
+  it('未填每日上限（null）＝不設限，略過 C4 檢查', () => {
+    const trip = makeTrip();
+    trip.segments[0]!.places[0]!.stayMinutes = 1000;
+    trip.segments[0]!.places[1]!.stayMinutes = null;
+    trip.dailyMaxMinutes = null;
+    expect(byCode(runChecks(trip), 'C4')).toEqual([]);
+    // 未設定欄位（undefined）同樣視為不設限
+    delete trip.dailyMaxMinutes;
+    expect(byCode(runChecks(trip), 'C4')).toEqual([]);
+  });
+
   it('景點缺停留時間 → 警告，不判定超時', () => {
     const trip = makeTrip();
     trip.segments[0]!.places[0]!.stayMinutes = 900;

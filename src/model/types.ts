@@ -148,7 +148,7 @@ export interface Trip {
   primaryCurrency: string;
   exchangeRates: Record<string, number>;
   totalBudget?: number | null;
-  dailyMaxMinutes?: number;
+  dailyMaxMinutes?: number | null;
   dayStartTime?: LocalTime;
   segments: Segment[];
   transfers: Transfer[];

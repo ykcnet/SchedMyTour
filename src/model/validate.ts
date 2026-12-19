@@ -461,8 +461,8 @@ function validateTrip(
   if (value.totalBudget !== undefined && value.totalBudget !== null && !isNonNegNumber(value.totalBudget)) {
     add(`${path}.totalBudget`, '必須是非負有限數字或 null');
   }
-  if (value.dailyMaxMinutes !== undefined && !isPositiveNumber(value.dailyMaxMinutes)) {
-    add(`${path}.dailyMaxMinutes`, '必須是大於 0 的有限數字');
+  if (value.dailyMaxMinutes !== undefined && value.dailyMaxMinutes !== null && !isPositiveNumber(value.dailyMaxMinutes)) {
+    add(`${path}.dailyMaxMinutes`, '必須是大於 0 的有限數字（不限請填 null）');
   }
   if (value.dayStartTime !== undefined && !isValidTime(value.dayStartTime)) {
     add(`${path}.dayStartTime`, '必須是 HH:mm');

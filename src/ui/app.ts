@@ -17,7 +17,6 @@ import {
   browserTimeZone,
   createTrip,
   DEFAULT_DAY_START_TIME,
-  DEFAULT_DAILY_MAX_MINUTES,
   newId,
 } from '../model/factories';
 import { cloneTripWithNewIds } from '../model/nodes';
@@ -4994,9 +4993,15 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           }
 
           const hoursRaw = valueOf('dailyMaxHours');
-          const hours = Number(hoursRaw);
-          if (hoursRaw === '' || !Number.isFinite(hours)) errors.push('每日活動時數上限必須是數字');
-          const dailyMaxMinutes = Math.round(hours * 60);
+          let dailyMaxMinutes: number | null = null;
+          if (hoursRaw !== '') {
+            const hours = Number(hoursRaw);
+            if (!Number.isFinite(hours) || hours <= 0 || Math.round(hours * 60) <= 0) {
+              errors.push('每日活動時數上限必須是大於 0 的數字（留空表示不設限）');
+            } else {
+              dailyMaxMinutes = Math.round(hours * 60);
+            }
+          }
 
           const rateResult = parseExchangeRatesText(
             form.querySelector<HTMLTextAreaElement>('[name="exchangeRates"]')?.value ?? '',
@@ -5124,14 +5129,17 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           }),
         ),
         field(
-          '每日活動時數上限（小時）',
+          '每日活動時數上限（小時，留空＝不設限）',
           el('input', {
             type: 'number',
             name: 'dailyMaxHours',
-            value: (trip.dailyMaxMinutes ?? DEFAULT_DAILY_MAX_MINUTES) / 60,
+            value:
+              typeof trip.dailyMaxMinutes === 'number' && trip.dailyMaxMinutes > 0
+                ? trip.dailyMaxMinutes / 60
+                : '',
             min: '0.5',
             step: '0.5',
-            required: true,
+            placeholder: '不設限',
           }),
         ),
         field(

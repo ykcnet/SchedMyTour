@@ -48,6 +48,19 @@ describe('JSON 匯入驗證', () => {
     expect(errorsOf(exportOf(trip)).join('\n')).toContain('radiusKm');
   });
 
+  it('每日活動時數上限可為 null（不限）或缺省；0／負數無效', () => {
+    const trip = makeTrip();
+    trip.dailyMaxMinutes = null;
+    expect(errorsOf(exportOf(trip))).toEqual([]);
+    delete trip.dailyMaxMinutes;
+    expect(errorsOf(exportOf(trip))).toEqual([]);
+
+    trip.dailyMaxMinutes = 0;
+    expect(errorsOf(exportOf(trip)).join('\n')).toContain('dailyMaxMinutes');
+    trip.dailyMaxMinutes = -30;
+    expect(errorsOf(exportOf(trip)).join('\n')).toContain('dailyMaxMinutes');
+  });
+
   it('缺少參考半徑欄位會被擋；舊格式數字半徑仍合法', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;
