@@ -135,6 +135,7 @@ export interface PlaceFormInput {
   ticketCurrency: string;
   openingHoursText: string;
   lastEntry: string;
+  earliestArrivalTime: string;
   notes: string;
 }
 
@@ -191,6 +192,11 @@ export function buildPlaceUpsert(
     throw new Error('最後入場時間格式必須是 HH:mm');
   }
 
+  const earliestArrivalText = clean(input.earliestArrivalTime);
+  if (earliestArrivalText !== '' && !isValidTime(earliestArrivalText)) {
+    throw new Error('最早抵達時間格式必須是 HH:mm');
+  }
+
   const existing = placeId !== null ? segment.places.find((p) => p.id === placeId) : undefined;
   if (placeId !== null && !existing) throw new Error('找不到景點');
 
@@ -211,6 +217,7 @@ export function buildPlaceUpsert(
     ticketPrice,
     openingHours: parsedHours.openingHours,
     lastEntry: lastEntryText === '' ? null : lastEntryText,
+    earliestArrivalTime: earliestArrivalText === '' ? null : earliestArrivalText,
     notes: clean(input.notes),
   });
 

@@ -219,6 +219,13 @@ function validatePlace(value: unknown, path: string, add: AddError, segmentId: s
   if (value.lastEntry !== undefined && value.lastEntry !== null && !isValidTime(value.lastEntry)) {
     add(`${path}.lastEntry`, '必須是 HH:mm');
   }
+  if (
+    value.earliestArrivalTime !== undefined &&
+    value.earliestArrivalTime !== null &&
+    !isValidTime(value.earliestArrivalTime)
+  ) {
+    add(`${path}.earliestArrivalTime`, '必須是 HH:mm');
+  }
   if (value.ticketPrice !== undefined && value.ticketPrice !== null) {
     validateMoney(value.ticketPrice, `${path}.ticketPrice`, add);
   }

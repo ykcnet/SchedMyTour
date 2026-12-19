@@ -75,6 +75,8 @@ export interface Place {
   stayMinutes?: number | null;
   openingHours?: OpeningHours | null;
   lastEntry?: LocalTime | null;
+  /** 最早抵達時間 HH:mm，選填；行程估算不會早於此時刻 */
+  earliestArrivalTime?: LocalTime | null;
   /** 門票每人單價 */
   ticketPrice?: Money | null;
   notes?: string;

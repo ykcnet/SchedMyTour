@@ -188,6 +188,67 @@ describe('AI 行程 Markdown 解析（固定模板）', () => {
     expect(d!.travelMinutes).toBeUndefined();
     expect(parsed.warnings).toEqual([]);
   });
+
+  it('最早抵達時間：括號 meta、子項目、備註與小數點時間正規化', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）香港',
+        '1. 蓮香樓 香港（最早抵達 9:05，停留 30 分）',
+        '2. 文武廟 香港（停留 30 分）',
+        '  - 最早抵達：11:30',
+        '3. 大館 香港（停留 30 分）',
+        '  - 備註：最快 11:30 以後抵達',
+      ].join('\n'),
+    );
+    const [a, b, c] = parsed.days[0]!.places;
+    expect(a!.earliestArrivalTime).toBe('09:05');
+    expect(b!.earliestArrivalTime).toBe('11:30');
+    expect(c!.earliestArrivalTime).toBe('11:30');
+    expect(parsed.warnings).toEqual([]);
+  });
+
+  it('最早抵達時間：從 v4 實際備註句子解析出 11:30，且備註內容保留', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）香港｜抵達',
+        '1. 蓮香樓 香港（停留 75 分，必去）',
+        '  - 備註：10:10 抵港，出海關及至富薈尚乘上環酒店寄放行李後，最快 11:30 以後抵達（修正原 09:08 預估）；上環德輔道中 249–253 號，從酒店步行約 8 分鐘；百年老茶樓',
+      ].join('\n'),
+    );
+    const place = parsed.days[0]!.places[0]!;
+    expect(place.earliestArrivalTime).toBe('11:30');
+    expect(place.notes).toContain('10:10 抵港');
+    expect(place.notes).toContain('最快 11:30 以後抵達');
+    expect(place.fromAnchorMinutes).toBe(8);
+    expect(parsed.warnings).toEqual([]);
+  });
+
+  it('最早抵達時間不誤抓：建議前抵達、開放至、抵港、後上行、預估、前抵達機場', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）香港',
+        '1. 蓮香樓 香港（停留 30 分）',
+        '  - 備註：建議 09:00 前抵達；開放至 18:00；10:10 抵港；10:00 後上行方向運行；09:08 預估；預估抵達：09:08；18:00 前抵達機場',
+      ].join('\n'),
+    );
+    expect(parsed.days[0]!.places[0]!.earliestArrivalTime).toBeUndefined();
+    expect(parsed.warnings).toEqual([]);
+  });
+
+  it('最早抵達時間：非法時間繼續找後方合法時間；meta 優先於備註', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）香港',
+        '1. 蓮香樓 香港（停留 30 分，最早抵達 10:30）',
+        '  - 備註：最快 11:30 以後抵達',
+        '2. 文武廟 香港（停留 30 分）',
+        '  - 備註：25:00 以後抵達 最早抵達 11:45',
+      ].join('\n'),
+    );
+    const [a, b] = parsed.days[0]!.places;
+    expect(a!.earliestArrivalTime).toBe('10:30');
+    expect(b!.earliestArrivalTime).toBe('11:45');
+  });
 });
 
 describe('AI 行程對應段與匯入', () => {
@@ -796,5 +857,43 @@ describe('AI 行程重新匯入差異與取代舊版', () => {
     expect(tokyo.source).toBe('ai-import');
     expect(tokyo.actualTravelFromAnchorMinutes).toBeNull();
     expect(tokyo.actualTravelToNextMinutes).toBeNull();
+  });
+
+  it('最早抵達時間：首次匯入寫入、重匯相同不變、只改最早抵達列更新、移除清除', () => {
+    const trip = makeTrip();
+    const days1 = resolvedDays(trip, [
+      { date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 60, earliestArrivalTime: '11:30' }] },
+    ]);
+    const first = applyAiItineraryImport(trip, days1, { now: new Date('2026-05-01T00:00:00Z') });
+    expect(first.added).toBe(1);
+    const find = (t: typeof first.trip, name: string) =>
+      t.segments[0]!.places.find((p) => p.name === name)!;
+    expect(find(first.trip, '淺草寺').earliestArrivalTime).toBe('11:30');
+    expect(validateExportFile(buildExportFile([first.trip])).ok).toBe(true);
+
+    const second = applyAiItineraryImport(first.trip, days1, { now: new Date('2026-06-01T00:00:00Z') });
+    expect(second.updated).toBe(0);
+    expect(second.unchanged).toBe(1);
+    expect(second.trip.updatedAt).toBe(first.trip.updatedAt);
+
+    const days2 = resolvedDays(first.trip, [
+      { date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 60, earliestArrivalTime: '12:00' }] },
+    ]);
+    const third = applyAiItineraryImport(first.trip, days2, { now: new Date('2026-07-01T00:00:00Z') });
+    expect(third.updated).toBe(1);
+    const changed = third.changes.find((c) => c.kind === 'updated')!;
+    expect(changed.name).toBe('淺草寺');
+    expect(changed.summary).toEqual(['最早抵達 11:30→12:00']);
+    expect(find(third.trip, '淺草寺').earliestArrivalTime).toBe('12:00');
+    expect(third.trip.updatedAt).toBe('2026-07-01T00:00:00.000Z');
+
+    const days3 = resolvedDays(third.trip, [
+      { date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 60 }] },
+    ]);
+    const fourth = applyAiItineraryImport(third.trip, days3, { now: new Date('2026-08-01T00:00:00Z') });
+    expect(fourth.updated).toBe(1);
+    expect(find(fourth.trip, '淺草寺').earliestArrivalTime).toBeNull();
+    const removed = fourth.changes.find((c) => c.kind === 'updated')!;
+    expect(removed.summary).toEqual(['最早抵達 移除']);
   });
 });

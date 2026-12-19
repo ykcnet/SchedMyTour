@@ -58,6 +58,10 @@ export function estimateDayArrivals(
       }
       cursor += travel;
     }
+    if (cursor !== null && isValidTime(place.earliestArrivalTime)) {
+      const earliest = minutesOfTime(place.earliestArrivalTime);
+      if (cursor < earliest) cursor = earliest;
+    }
     const stayKnown = isNonNegativeNumber(place.stayMinutes);
     result.set(place.id, {
       arrival: cursor === null ? null : Math.round(cursor),

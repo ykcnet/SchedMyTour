@@ -9,6 +9,8 @@ export interface AiPlacePlan {
   mustVisit: boolean;
   ticketPrice: Money | null;
   notes: string;
+  /** 最早抵達時間 HH:mm（AI 管理欄位；行程估算不會早於此時間） */
+  earliestArrivalTime?: string;
   /** 抵達此景點前的交通時間（分鐘，generic；當日第一個景點視為從住宿／中心點出發） */
   travelMinutes?: number;
   /** 明確從住宿（或當日往返中心）出發到這個景點的交通時間（分鐘） */
@@ -144,9 +146,52 @@ function parseFromPrevious(text: string, prev: AiPlacePlan, cityName: string): n
   return null;
 }
 
+/** 把 `9:05`、`11:30` 正規化為 `09:05`；非法 00:00–23:59 之外回 null */
+function normalizeEarliestTime(raw: string): string | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+/**
+ * 從自然語言文字擷取「最早抵達時間」。依序嘗試：
+ * 1. `<時間>以後/之後/後<才/再?><抵達/到達>`（例如「最快 11:30 以後抵達」）
+ * 2. `<最早/最快><抵達/到達><時間?><冒號?><時間>`
+ * 3. `<抵達/到達><時間?><冒號><時間>`（需有冒號，避免抓到「預估抵達 09:08」）
+ * 時間需為合法 00:00–23:59；不可誤抓「建議 09:00 前抵達」「開放至 18:00」「10:10 抵港」
+ * 「10:00 後上行方向運行」「09:08 預估」「18:00 前抵達機場」。
+ */
+function earliestArrivalFromText(text: string): string | null {
+  for (const re of [
+    /(\d{1,2}:\d{2})\s*(?:以後|之後|後)\s*(?:才|再)?\s*(?:抵達|到達)/g,
+    /(?:最早|最快)\s*(?:抵達|到達)(?:時間)?\s*[:：]?\s*(\d{1,2}:\d{2})/g,
+    /(?<!預估|估計|預計)(?:抵達|到達)(?:時間)?\s*[:：]\s*(\d{1,2}:\d{2})/g,
+  ]) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const value = normalizeEarliestTime(m[1]!);
+      if (value !== null) return value;
+    }
+  }
+  return null;
+}
+
+/** 只在尚未設定時寫入最早抵達時間（先出現者優先）；回傳是否真的寫入 */
+function applyEarliestArrival(place: AiPlacePlan, text: string): boolean {
+  if (place.earliestArrivalTime !== undefined) return false;
+  const value = earliestArrivalFromText(text);
+  if (value === null) return false;
+  place.earliestArrivalTime = value;
+  return true;
+}
+
 function parseMetaPart(place: AiPlacePlan, rawPart: string): void {
   const part = rawPart.trim();
   if (part === '') return;
+  if (applyEarliestArrival(place, part)) return;
   const stay =
     /^(?:停留\s*)?(\d+(?:\.\d+)?)\s*(?:分鐘|分)$/.exec(part) ??
     /^停留\s*(\d+(?:\.\d+)?)\s*$/.exec(part);
@@ -322,6 +367,7 @@ export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
       for (const raw of place.notes.split(/[；;。\n，,]/)) {
         const text = stripTravelPrefix(raw.trim());
         if (text === '') continue;
+        if (applyEarliestArrival(place, text)) continue;
         if (place.fromAnchorMinutes === undefined) {
           const m = FROM_ANCHOR_RE.exec(text);
           if (m) {
@@ -469,6 +515,18 @@ function comparePlaceFields(oldPlace: Place, newPlace: ResolvedAiPlace): string[
     }
   }
 
+  const oldEarliest = oldPlace.earliestArrivalTime ?? null;
+  const newEarliest = newPlace.earliestArrivalTime ?? null;
+  if (oldEarliest !== newEarliest) {
+    if (oldEarliest !== null && newEarliest !== null) {
+      summary.push(`最早抵達 ${oldEarliest}→${newEarliest}`);
+    } else if (newEarliest !== null) {
+      summary.push(`最早抵達 新增 ${newEarliest}`);
+    } else {
+      summary.push('最早抵達 移除');
+    }
+  }
+
   if ((oldPlace.notes ?? '') !== (newPlace.notes ?? '')) summary.push('備註變更');
 
   const oldTags = normalizeTags(oldPlace.tags ?? []);
@@ -486,6 +544,7 @@ function applyAiFields(target: Place, newPlace: ResolvedAiPlace): void {
   target.mustVisit = newPlace.mustVisit;
   target.ticketPrice = newPlace.ticketPrice ? { ...newPlace.ticketPrice } : null;
   target.notes = newPlace.notes ?? '';
+  target.earliestArrivalTime = newPlace.earliestArrivalTime ?? null;
   target.tags = normalizeTags(newPlace.tags ?? []);
   target.source = 'ai-import';
 }
@@ -999,6 +1058,7 @@ function createAddedPlace(
   created.source = 'ai-import';
   if (np.place.ticketPrice) created.ticketPrice = { ...np.place.ticketPrice };
   if (np.place.notes) created.notes = np.place.notes;
+  if (np.place.earliestArrivalTime) created.earliestArrivalTime = np.place.earliestArrivalTime;
   if (np.place.tags && np.place.tags.length > 0) created.tags = normalizeTags(np.place.tags);
   segment.places.push(created);
   changes.push({ kind: 'added', date: np.date, name: np.name, placeId: created.id, summary: [] });

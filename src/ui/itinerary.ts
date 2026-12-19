@@ -63,6 +63,10 @@ export function buildItineraryDays(trip: Trip): ItineraryDay[] {
           const between = legs.find((leg) => leg.kind === 'between' && leg.placeId === prev.id);
           if (between && cursor !== null) cursor += between.minutesUsed;
         }
+        if (cursor !== null && isValidTime(place.earliestArrivalTime)) {
+          const earliest = minutesOfTime(place.earliestArrivalTime);
+          if (cursor < earliest) cursor = earliest;
+        }
         const arrivalMinutes: number | null = cursor === null ? null : Math.round(cursor);
         const stayKnown =
           typeof place.stayMinutes === 'number' &&

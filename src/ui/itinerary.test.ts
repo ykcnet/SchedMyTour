@@ -57,6 +57,17 @@ describe('步驟 8 每日行程模型', () => {
     expect(day1.places[1]!.leaveMinutes).toBeNull();
   });
 
+  it('景點最早抵達時間夾住抵達時間，並把後續景點往後推', () => {
+    const trip = makeTrip();
+    const tokyo = trip.segments[0]!.places[0]!;
+    tokyo.earliestArrivalTime = '11:30';
+    const day1 = buildItineraryDays(trip)[0]!;
+    expect(formatMinutes(day1.places[0]!.arrivalMinutes!)).toBe('11:30');
+    expect(formatMinutes(day1.places[0]!.leaveMinutes!)).toBe('13:30');
+    expect(formatMinutes(day1.places[1]!.arrivalMinutes!)).toBe('13:46');
+    expect(formatMinutes(day1.places[1]!.leaveMinutes!)).toBe('15:16');
+  });
+
   it('當日往返日使用中心點路段，anchorLabel 顯示中心點', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;

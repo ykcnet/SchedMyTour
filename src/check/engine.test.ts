@@ -889,6 +889,17 @@ describe('C9 首末日行程與交通抵達／出發時間衝突', () => {
     expect(c9[0]!.message).toContain('早於抵達時間');
   });
 
+  it('首景點有最早抵達時間時估算被夾住，不再報 C9；無此欄位仍報', () => {
+    const trip = makeTrip();
+    trip.transfers[0]!.arrival = '2026-04-01T10:10';
+    // 無欄位：預估 09:00 早於 10:10 → 報 C9
+    expect(byCode(runChecks(trip), 'C9')).toHaveLength(1);
+
+    // 加上最早抵達 11:30：估算夾到 11:30，晚於 10:10 → 不報
+    trip.segments[0]!.places[0]!.earliestArrivalTime = '11:30';
+    expect(byCode(runChecks(trip), 'C9')).toHaveLength(0);
+  });
+
   it('首日無景點、Transfer 不完整或日期不符時不產生 C9', () => {
     const noPlaces = makeTrip();
     noPlaces.segments[0]!.places = [];

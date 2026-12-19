@@ -32,6 +32,7 @@ function inputOf(overrides: Partial<PlaceFormInput> = {}): PlaceFormInput {
     ticketCurrency: 'jpy',
     openingHoursText: 'mon 06:00-17:00\nsat 06:30-17:00',
     lastEntry: '16:30',
+    earliestArrivalTime: '',
     notes: '雷門',
     ...overrides,
   };
@@ -170,6 +171,38 @@ describe('景點表單新增與編輯', () => {
     );
     const created = updated.segments[0]!.places[updated.segments[0]!.places.length - 1]!;
     expect(created.tags).toEqual(['寺廟', '景點', '美食']);
+  });
+
+  it('最早抵達時間：空字串寫 null、有效 HH:mm 寫入並通過 schema 驗證', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+
+    const empty = buildPlaceUpsert(trip, seg.id, null, inputOf());
+    const emptyPlace = empty.segments[0]!.places[empty.segments[0]!.places.length - 1]!;
+    expect(emptyPlace.earliestArrivalTime).toBeNull();
+    ok(empty);
+
+    const withTime = buildPlaceUpsert(trip, seg.id, null, inputOf({ earliestArrivalTime: '11:30' }));
+    const timedPlace = withTime.segments[0]!.places[withTime.segments[0]!.places.length - 1]!;
+    expect(timedPlace.earliestArrivalTime).toBe('11:30');
+    ok(withTime);
+  });
+
+  it('最早抵達時間無效格式拋錯；schema 拒絕非 HH:mm 值', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ earliestArrivalTime: '25:00' }))).toThrow(
+      '最早抵達時間',
+    );
+    expect(() => buildPlaceUpsert(trip, seg.id, null, inputOf({ earliestArrivalTime: '11:3' }))).toThrow(
+      '最早抵達時間',
+    );
+
+    const bad = structuredClone(trip);
+    bad.segments[0]!.places[0]!.earliestArrivalTime = '09:5';
+    const result = validateExportFile(buildExportFile([bad]));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join('\n')).toContain('earliestArrivalTime');
   });
 
   it('拒絕無效輸入', () => {

@@ -2464,7 +2464,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
     if (ai.phase === 'input') {
       const template =
-        '## 2026-04-01（三）東京\n1. 淺草寺（停留 90 分，必去）\n2. 東京晴空塔（停留 60 分，交通 15 分）\n  - 備註：從淺草寺步行約 15 分鐘；晚上看夜景';
+        '## 2026-04-01（三）東京\n1. 淺草寺（停留 90 分，必去）\n2. 東京晴空塔（停留 60 分，交通 15 分，最早抵達 10:30）\n  - 備註：從淺草寺步行約 15 分鐘；晚上看夜景';
       const textarea = el('textarea', {
         name: 'aiMdText',
         rows: 8,
@@ -2500,7 +2500,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'p',
           { class: 'meta' },
-          '可貼上其他 AI 產生的行程 Markdown 或選擇 .md 檔。格式：以「## YYYY-MM-DD（星期）標題」開頭，底下用 1. 2. 編號景點；括號內可寫「停留 90 分」「交通 15 分」（抵達此景點前）「必去」「門票 500 JPY」，下一行縮排「- 備註：…」；也支援「從酒店步行約 8 分鐘」等交通時間描述，會換算成景點的實際交通時間。',
+          '可貼上其他 AI 產生的行程 Markdown 或選擇 .md 檔。格式：以「## YYYY-MM-DD（星期）標題」開頭，底下用 1. 2. 編號景點；括號內可寫「停留 90 分」「交通 15 分」（抵達此景點前）「必去」「門票 500 JPY」「最早抵達 10:30」（行程估算不會早於此時間），下一行縮排「- 備註：…」；也支援「從酒店步行約 8 分鐘」等交通時間描述，會換算成景點的實際交通時間；備註中「最快 11:30 以後抵達」也會自動帶入最早抵達時間。',
         ),
         el('pre', { class: 'share-text' }, template),
         el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Markdown 內容'), textarea),
@@ -2640,6 +2640,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           if (place.ticketPrice) {
             metaParts.push(`門票 ${place.ticketPrice.amount} ${place.ticketPrice.currency}`);
           }
+          if (place.earliestArrivalTime) metaParts.push(`最早抵達 ${place.earliestArrivalTime}`);
           if (place.notes) metaParts.push(`備註：${place.notes}`);
           let geoText: string;
           if (!day.segmentId) {
@@ -4030,6 +4031,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             ticketCurrency: valueOf('ticketCurrency').trim(),
             openingHoursText: valueOf('openingHours').replace(/\r\n/g, '\n'),
             lastEntry: valueOf('lastEntry').trim(),
+            earliestArrivalTime: valueOf('earliestArrivalTime').trim(),
             notes: valueOf('notes').trim(),
           };
           let updated: Trip;
@@ -4118,6 +4120,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           el('input', { type: 'checkbox', name: 'mustVisit', checked: place?.mustVisit ?? false }),
           el('span', {}, '標記為必去景點（建議分配優先）'),
         ),
+      ),
+      field(
+        '最早抵達時間（選填）',
+        el('input', { type: 'time', name: 'earliestArrivalTime', value: place?.earliestArrivalTime ?? '' }),
+        '行程估算、C6 與 C9 不會早於此時間；AI 匯入可由「最早 11:30 以後抵達」自動帶入',
       ),
       field(
         '開放時間（選填）',

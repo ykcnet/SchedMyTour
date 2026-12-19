@@ -263,6 +263,17 @@
   - 文件：`SchedMyTour-spec-Gemini.md`（交通方式清單、景點座標搜尋、AI 交通時間規則、重匯交通時間處理）、`README.md` 同步。
   - 線上部署：`https://ykcnet.github.io/SchedMyTour/`，`sw.js` BUILD_ID `0.2.0-57-c7d0193`（GitHub Actions 部署成功）。
 
+- [已做] **AI 行程最早抵達時間（景點 `earliestArrivalTime`）與 C9／C6／行程估算採用（2026-12-20，未 commit／部署）**：
+  - 背景：修正後的香港 AI md 把「10:10 抵港，通關寄行李後最快 11:30 以後抵達蓮香樓」寫在備註文字，但行程估算仍從 `dayStartTime` 09:00＋步行 8 分得 09:08，C9 仍重複「早於 10:10 抵達」錯誤。
+  - `src/model/types.ts`／validate.ts：`Place.earliestArrivalTime?: LocalTime | null`（optional，schema 驗 `HH:mm` 或 null）；`src/ui/places.ts`／`app.ts` 景點表單加「最早抵達時間（選填）」`type=time` 欄位，`PlaceFormInput.earliestArrivalTime` 空字串存 null、非空驗 HH:mm。
+  - `src/check/dayTiming.ts` `estimateDayArrivals` 與 `src/ui/itinerary.ts` `buildItineraryDays`：加完進入該景點交通後，若預估時間早於 `earliestArrivalTime` 即夾到該時刻，後續景點往後推；C6、C9、步驟 8、Markdown／ICS 一致採用。
+  - `src/ui/aiItinerary.ts`：`AiPlacePlan.earliestArrivalTime`；括號 meta、子項目（`- 最早抵達：11:30`）與備註文字解析「最早／最快抵達（時間）HH:mm」「HH:mm 以後／之後／後抵達」，`9:05` 正規化 `09:05`，先出現者優先；不誤抓「09:00 前抵達」「開放至 18:00」「10:10 抵港」「10:00 後上行方向運行」「09:08 預估」；diff 比較摘要（新增／變更／移除）、`applyAiFields` 與 `createAddedPlace` 寫入，新檔未寫即清除（AI 管理欄位）。
+  - `src/ui/app.ts`：AI 模板／格式說明與預覽 metaParts 顯示最早抵達時間。
+  - 測試：`engine.test.ts`（去程 10:10、首景點最早 11:30 → 無 C9；無欄位仍報）、`itinerary.test.ts`（11:30 夾住並往後推）、`places.test.ts`（表單寫入／驗證）、`aiItinerary.test.ts`（meta／子項目／自然語言 v4 實際句子／不誤抓含「預估抵達：09:08」／非法時間續找後方合法值／meta 優先於備註／首次寫入／重匯不變／只改時間列更新／移除清除）；29 files、405 tests passed；`tsc`、`build`、`smoke` 通過。
+  - critic 審查後修正：`earliestArrivalFromText` 改逐一 regex 掃描，先遇到非法時間（25:00）仍會找後方合法值；regex 3 加負向後視排除「預估／估計／預計抵達：HH:mm」；子項目最早抵達統一由備註階段解析，不再搶在交通解析前；文件改述「括號 meta 優先於子項目與備註文字；同階段先出現者優先」。
+  - 文件：`SchedMyTour-spec-Gemini.md`、`README.md`、`docs/ai-itinerary-prompt.md` 同步。
+  - 使用者現有行程：修正檔已匯入的景點不會自動長出欄位，需重新匯入同一份 v4 md 並在預覽按確認套用（或到景點編輯把蓮香樓最早抵達時間設 11:30）。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。
