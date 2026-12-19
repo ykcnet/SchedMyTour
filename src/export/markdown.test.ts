@@ -19,8 +19,8 @@ describe('Markdown 行程檔輸出', () => {
     expect(md).toContain('## 城市間交通');
     expect(md).toContain('### 去程：台北 → 東京');
     expect(md).toContain('- 交通方式：飛機');
-    expect(md).toContain('- 出發：2026-04-01 08:00（Asia/Taipei）');
-    expect(md).toContain('- 抵達：2026-04-01 12:00（Asia/Tokyo）');
+    expect(md).toContain('- 出發：2026-04-01 05:00（Asia/Taipei）');
+    expect(md).toContain('- 抵達：2026-04-01 08:00（Asia/Tokyo）');
 
     expect(md).toContain('## 每日行程');
     expect(md).toContain('### 2026-04-01（週三）— 東京');

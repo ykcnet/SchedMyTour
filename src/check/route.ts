@@ -1,8 +1,9 @@
-import { scheduleDates } from '../model/dates';
+import { segmentScheduleDates } from '../model/dates';
 import { DEFAULT_DAILY_MAX_MINUTES } from '../model/factories';
 import type { CheckResult, Coord, LocalDate, Place, Segment, Trip } from '../model/types';
 import { applyAiItineraryImport, type AiImportOptions, type ResolvedAiDay } from '../ui/aiItinerary';
 import { buildDayTransitLegs, summarizeDayTransit } from '../ui/transit';
+import { checkC9 } from './boundary';
 import { estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
 
 // ---------- C8 座標異常偵測門檻 ----------
@@ -113,7 +114,7 @@ export function detectCoordAnomaly(
 export function detectCoordAnomalies(trip: Trip): CheckResult[] {
   const out: CheckResult[] = [];
   for (const seg of trip.segments) {
-    for (const date of scheduleDates(seg.startDate, seg.endDate)) {
+    for (const date of segmentScheduleDates(trip, seg)) {
       const dayTrip = seg.dayTrips.find((d) => d.date === date);
       // 中心座標無效時 C3 已警告並略過，C8 不退回住宿錨點避免誤報遠景點
       if (dayTrip && !isValidCoord(dayTrip.centerCoord)) continue;
@@ -242,7 +243,7 @@ export function checkRouteReasonableness(trip: Trip): CheckResult[] {
   const maxMinutes = isPositiveNumber(trip.dailyMaxMinutes) ? trip.dailyMaxMinutes : DEFAULT_DAILY_MAX_MINUTES;
 
   for (const seg of trip.segments) {
-    for (const date of scheduleDates(seg.startDate, seg.endDate)) {
+    for (const date of segmentScheduleDates(trip, seg)) {
       const places = dayPlacesWithCoord(seg, date);
       if (places.length === 0) continue;
       const dayTrip = seg.dayTrips.find((d) => d.date === date) ?? null;
@@ -310,6 +311,8 @@ export function checkRouteReasonableness(trip: Trip): CheckResult[] {
 export interface AiPreviewInfo {
   c7ByDate: Map<string, CheckResult[]>;
   c8ByKey: Map<string, CheckResult>;
+  /** C9 首末日與去程抵達／回程出發時間衝突（依模擬後行程計算） */
+  boundaryByDate: Map<string, CheckResult[]>;
   transitByDate: Map<string, { minutes: number; hasAnchor: boolean }>;
 }
 
@@ -350,6 +353,18 @@ export function buildAiPreviewInfo(
     c8ByKey.set(key, r);
   }
 
+  const boundaryByDate = new Map<string, CheckResult[]>();
+  const existingC9Keys = new Set(
+    checkC9(trip).map((r) => `${r.segmentId}|${r.date}|${r.message}`),
+  );
+  for (const r of checkC9(simulated)) {
+    if (!r.date || !aiDates.has(r.date)) continue;
+    if (existingC9Keys.has(`${r.segmentId}|${r.date}|${r.message}`)) continue;
+    const arr = boundaryByDate.get(r.date) ?? [];
+    arr.push(r);
+    boundaryByDate.set(r.date, arr);
+  }
+
   const transitByDate = new Map<string, { minutes: number; hasAnchor: boolean }>();
   for (const day of resolvedDays) {
     if (!day.segmentId) continue;
@@ -357,5 +372,5 @@ export function buildAiPreviewInfo(
     if (info) transitByDate.set(day.date, info);
   }
 
-  return { c7ByDate, c8ByKey, transitByDate };
+  return { c7ByDate, c8ByKey, boundaryByDate, transitByDate };
 }

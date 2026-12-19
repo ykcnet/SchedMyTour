@@ -88,8 +88,8 @@ export function makeTrip(): Trip {
       destinationName: '東京',
       destinationTimezone: 'Asia/Tokyo',
       mode: 'plane',
-      departure: '2026-04-01T08:00',
-      arrival: '2026-04-01T12:00',
+      departure: '2026-04-01T05:00',
+      arrival: '2026-04-01T08:00',
     }),
     createTransfer({
       nodeType: 'inter-segment',

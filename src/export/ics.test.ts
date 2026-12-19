@@ -30,10 +30,10 @@ describe('ICS 行事曆檔輸出', () => {
     const outboundUid = `UID:${trip.id}-transfer-${trip.transfers[0]!.id}@schedmytour`;
     expect(ics).toContain(outboundUid);
 
-    // 台北 08:00 = 00:00Z；東京 12:00 = 03:00Z
+    // 台北 05:00 = 2026-03-31T21:00Z；東京 08:00 = 2026-03-31T23:00Z
     const outboundBlock = ics.slice(ics.indexOf(outboundUid), ics.indexOf('END:VEVENT', ics.indexOf(outboundUid)));
-    expect(outboundBlock).toContain('DTSTART:20260401T000000Z');
-    expect(outboundBlock).toContain('DTEND:20260401T030000Z');
+    expect(outboundBlock).toContain('DTSTART:20260331T210000Z');
+    expect(outboundBlock).toContain('DTEND:20260331T230000Z');
     expect(outboundBlock).toContain('SUMMARY:交通：台北 → 東京（飛機）');
     expect(outboundBlock).toContain('BEGIN:VALARM');
     expect(outboundBlock).toContain('TRIGGER:-PT30M');

@@ -1,4 +1,4 @@
-import type { LocalDate, LocalDateTime, LocalTime, Weekday } from './types';
+import type { LocalDate, LocalDateTime, LocalTime, Segment, Trip, Weekday } from './types';
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -81,6 +81,34 @@ export function scheduleDates(startDate: LocalDate, endDate: LocalDate): LocalDa
   const nights = diffDays(startDate, endDate);
   for (let i = 0; i < nights; i++) dates.push(addDays(startDate, i));
   return dates;
+}
+
+/**
+ * 判斷該段是否為行程尾段（`endDate === trip.endDate` 的回程段）。
+ * 僅做字串比對，不依賴段排序或日期有效性，無效草稿（endDate 不符）回傳 false 而不拋錯。
+ */
+export function isLastSegment(trip: Trip, segment: Segment): boolean {
+  return segment.endDate === trip.endDate;
+}
+
+/**
+ * 列出段的排程日：非尾段為 `[startDate, endDate)`（與 scheduleDates 相同），
+ * 尾段（endDate === trip.endDate）多含回程日 endDate，成為 `[startDate, endDate]`。
+ */
+export function segmentScheduleDates(trip: Trip, segment: Segment): LocalDate[] {
+  const dates = scheduleDates(segment.startDate, segment.endDate);
+  if (isLastSegment(trip, segment) && segment.endDate > segment.startDate) {
+    dates.push(segment.endDate);
+  }
+  return dates;
+}
+
+/** 判斷 date 是否為該段的可排程日（尾段含 endDate） */
+export function isSegmentScheduleDate(trip: Trip, segment: Segment, date: LocalDate): boolean {
+  if (!isValidLocalDate(date)) return false;
+  if (date < segment.startDate) return false;
+  if (date < segment.endDate) return true;
+  return isLastSegment(trip, segment) && date === segment.endDate;
 }
 
 export function minutesOfTime(time: LocalTime): number {

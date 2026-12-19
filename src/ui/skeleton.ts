@@ -114,22 +114,22 @@ export function buildSkeletonUpdate(
     base.placeRadiusKm = inp.placeRadiusKm;
 
     const windowValid = isValidLocalDate(inp.startDate) && isValidLocalDate(inp.endDate);
+    // 尾段（endDate === 行程 endDate）的回程日也屬可排程日，保留該日景點／當日往返；非尾段維持 [startDate, endDate)
+    const isLast = inp.endDate === input.endDate;
+    const inWindow = (date: string): boolean =>
+      windowValid &&
+      isValidLocalDate(date) &&
+      date >= inp.startDate &&
+      (date < inp.endDate || (isLast && date === inp.endDate));
     for (const place of base.places) {
       if (place.assignedDate === null) continue;
-      const outside =
-        !windowValid ||
-        !isValidLocalDate(place.assignedDate) ||
-        place.assignedDate < inp.startDate ||
-        place.assignedDate >= inp.endDate;
-      if (outside) {
+      if (!inWindow(place.assignedDate)) {
         place.assignedDate = null;
         place.order = null;
         summary.movedPlaces++;
       }
     }
-    const keptDayTrips = base.dayTrips.filter(
-      (dt) => windowValid && isValidLocalDate(dt.date) && dt.date >= inp.startDate && dt.date < inp.endDate,
-    );
+    const keptDayTrips = base.dayTrips.filter((dt) => inWindow(dt.date));
     summary.removedDayTrips += base.dayTrips.length - keptDayTrips.length;
     base.dayTrips = keptDayTrips;
     return base;

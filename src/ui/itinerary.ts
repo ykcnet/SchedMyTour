@@ -1,4 +1,4 @@
-import { isValidTime, minutesOfTime, scheduleDates } from '../model/dates';
+import { isValidTime, minutesOfTime, segmentScheduleDates } from '../model/dates';
 import { DEFAULT_DAY_START_TIME } from '../model/factories';
 import type { Coord, DayTrip, Lodging, Place, Segment, Trip } from '../model/types';
 import { weekdayLabel } from './places';
@@ -43,7 +43,7 @@ export function buildItineraryDays(trip: Trip): ItineraryDay[] {
   const startMinutes = minutesOfTime(startTime);
 
   for (const segment of sortedSegments(trip)) {
-    for (const date of scheduleDates(segment.startDate, segment.endDate)) {
+    for (const date of segmentScheduleDates(trip, segment)) {
       const dayTrip = segment.dayTrips.find((d) => d.date === date) ?? null;
       const legs = buildDayTransitLegs(trip, segment.id, date);
       const places = segment.places

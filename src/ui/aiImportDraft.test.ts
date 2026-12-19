@@ -221,15 +221,20 @@ describe('草稿還原（依目前 trip 重新對應段）', () => {
     expect(state.planned).toBeNull();
   });
 
-  it('已解析草稿還原為 preview，且日期原本在段外、段延長後變為可匯入', () => {
+  it('已解析草稿還原為 preview，尾段結束日可匯入；非尾段或改回段外則略過', () => {
     const trip = makeTrip();
     const draft = makeDraft();
 
-    // 2026-04-05 不在任何段（seg2 為 [04-04, 04-05)），原應略過
+    // 2026-04-05 是尾段 endDate（=trip.endDate），現在納入尾段排程日
+    expect(draftPreviewStats(trip, draft)).toEqual({ ready: 1, skipped: 0 });
+    expect(restoreAiImport(trip, draft).planned![0]!.segmentId).toBe(trip.segments[1]!.id);
+
+    // 行程延長但段未跟上時，04-05 只是段的半開 endDate（非 trip 尾日）→ 略過
+    trip.endDate = '2026-04-06';
     expect(draftPreviewStats(trip, draft)).toEqual({ ready: 0, skipped: 1 });
     expect(restoreAiImport(trip, draft).planned![0]!.segmentId).toBeNull();
 
-    // 把京都段退房日延到 04-06，04-05 即落入該段，沿用已存結果即可匯入
+    // 把京都段退房日延到 04-06（等於 trip.endDate），04-05 落入該段且為倒數第二天，沿用已存結果即可匯入
     trip.segments[1]!.endDate = '2026-04-06';
     const stats = draftPreviewStats(trip, draft);
     expect(stats).toEqual({ ready: 1, skipped: 0 });

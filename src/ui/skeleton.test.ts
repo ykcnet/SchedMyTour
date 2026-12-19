@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDayTrip } from '../model/factories';
+import { createDayTrip, createPlace } from '../model/factories';
 import type { Trip } from '../model/types';
 import { makeTrip } from '../test/fixtures';
 import {
@@ -276,5 +276,37 @@ describe('匯率表文字解析', () => {
     const { rates, errors } = parseExchangeRatesText('JPY=0\nABC\nUSD=abc\nKRW=0.024');
     expect(rates).toEqual({ KRW: 0.024 });
     expect(errors).toHaveLength(3);
+  });
+});
+
+describe('骨架更新：尾段 endDate 排程日', () => {
+  it('尾段 endDate 的景點與當日往返在骨架未變時保留', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[1]!;
+    const lastPlace = createPlace({
+      segmentId: seg.id,
+      name: '回程日景點',
+      coord: { lat: 34.9875, lng: 135.7592 },
+      assignedDate: '2026-04-05',
+      order: 1,
+      stayMinutes: 30,
+    });
+    seg.places.push(lastPlace);
+    seg.dayTrips.push(
+      createDayTrip({
+        segmentId: seg.id,
+        date: '2026-04-05',
+        mode: 'train',
+        centerName: '回程日中心',
+        centerCoord: { lat: 34.98, lng: 135.75 },
+      }),
+    );
+    const { trip: updated, summary } = buildSkeletonUpdate(trip, toInput(trip));
+    expect(summary.movedPlaces).toBe(0);
+    expect(summary.removedDayTrips).toBe(0);
+    expect(updated.segments[1]!.places.find((p) => p.id === lastPlace.id)?.assignedDate).toBe(
+      '2026-04-05',
+    );
+    expect(updated.segments[1]!.dayTrips.find((d) => d.date === '2026-04-05')).toBeDefined();
   });
 });

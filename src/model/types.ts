@@ -161,7 +161,7 @@ export interface ExportFile {
 }
 
 export interface CheckResult {
-  code: 'C1' | 'C2' | 'C3' | 'C4' | 'C5' | 'C6' | 'C7' | 'C8' | 'R1' | 'R2';
+  code: 'C1' | 'C2' | 'C3' | 'C4' | 'C5' | 'C6' | 'C7' | 'C8' | 'C9' | 'R1' | 'R2';
   severity: 'error' | 'warning' | 'info';
   message: string;
   /** 點擊結果時跳轉的步驟（2–7） */

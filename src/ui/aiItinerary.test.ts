@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isSegmentScheduleDate } from '../model/dates';
 import { validateExportFile } from '../model/validate';
 import { createPlace } from '../model/factories';
 import { buildExportFile } from '../storage/export';
@@ -99,6 +100,34 @@ describe('AI 行程 Markdown 解析（固定模板）', () => {
     const parsed = parseAiItineraryMarkdown('# 行程\n1. 淺草寺');
     expect(parsed.days).toEqual([]);
   });
+
+  it('日期標題支援 YYYY/M/D、YYYY.M.D、YYYY年M月D日 並正規化為零填充', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027/2/7（日）香港｜年初二',
+        '1. 星光大道 香港',
+        '## 2027.2.6（六）香港｜年初一',
+        '1. 黃大仙祠 香港',
+        '## 2027年2月5日（五）香港｜赤柱',
+        '1. 赤柱大街 香港',
+      ].join('\n'),
+    );
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.days.map((d) => [d.date, d.title, d.places[0]?.name])).toEqual([
+      ['2027-02-07', '香港｜年初二', '星光大道 香港'],
+      ['2027-02-06', '香港｜年初一', '黃大仙祠 香港'],
+      ['2027-02-05', '香港｜赤柱', '赤柱大街 香港'],
+    ]);
+  });
+
+  it('日期標題變體日期無效時仍回報警告並略過該日', () => {
+    const parsed = parseAiItineraryMarkdown(
+      ['## 2027/2/30（二）香港', '1. 不存在的一天', '## 2027-02-07（日）香港', '1. 星光大道'].join('\n'),
+    );
+    expect(parsed.days.map((d) => d.date)).toEqual(['2027-02-07']);
+    expect(parsed.warnings.join('\n')).toContain('日期無效（2027/2/30）');
+    expect(parsed.warnings.join('\n')).toContain('第 2 行不在任何日期標題下');
+  });
 });
 
 describe('AI 行程對應段與匯入', () => {
@@ -136,7 +165,7 @@ describe('AI 行程對應段與匯入', () => {
     expect(planned.map((d) => [d.date, d.segmentName])).toEqual([
       ['2026-04-01', '東京'],
       ['2026-04-04', '京都'],
-      ['2026-04-05', null],
+      ['2026-04-05', '京都'],
       ['2026-03-31', null],
     ]);
   });
@@ -160,8 +189,8 @@ describe('AI 行程對應段與匯入', () => {
       resolved,
       { now: new Date('2026-05-01T00:00:00Z') },
     );
-    expect(added).toBe(2);
-    expect(skipped).toBe(2);
+    expect(added).toBe(3);
+    expect(skipped).toBe(1);
     expect(updated.updatedAt).toBe('2026-05-01T00:00:00.000Z');
 
     // 4/1 既有東京站(1)、銀座(2)，新景點接在後面成為 order 3
@@ -187,6 +216,10 @@ describe('AI 行程對應段與匯入', () => {
     const day2 = updated.segments[0]!.places.filter((p) => p.assignedDate === '2026-04-02');
     expect(day2.map((p) => [p.name, p.order])).toEqual([['上野公園', 1]]);
 
+    // 4/5 是尾段 endDate（回程日），現在也納入可排程日
+    const dayLast = updated.segments[1]!.places.filter((p) => p.assignedDate === '2026-04-05');
+    expect(dayLast.map((p) => [p.name, p.order])).toEqual([['機場', 1]]);
+
     // 原 trip 未被改動
     expect(trip.segments[0]!.places).toHaveLength(2);
     const validation = validateExportFile(buildExportFile([updated]));
@@ -199,7 +232,7 @@ function resolvedDays(
   entries: Array<{ date: string; places: Array<Partial<ResolvedAiPlace> & { name: string }> }>,
 ): ResolvedAiDay[] {
   return entries.map(({ date, places }) => {
-    const seg = trip.segments.find((s) => date >= s.startDate && date < s.endDate);
+    const seg = trip.segments.find((s) => isSegmentScheduleDate(trip, s, date));
     const normalized = places.map((p) => ({
       name: p.name,
       stayMinutes: p.stayMinutes ?? null,

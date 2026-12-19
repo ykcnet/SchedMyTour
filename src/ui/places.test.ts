@@ -401,12 +401,12 @@ describe('中心點、分群與建議分配', () => {
     const kamakura = { lat: 35.3195, lng: 139.551 };
     const tokyo = seg.lodging!.coord;
 
-    const suggestion = suggestDayForPlace(seg, kamakura)!;
+    const suggestion = suggestDayForPlace(trip, seg, kamakura)!;
     expect(suggestion.date).toBe('2026-04-02');
     expect(suggestion.label).toContain('當日往返中心');
     expect(suggestion.distanceKm).toBeLessThan(0.2);
 
-    const tokyoSuggestion = suggestDayForPlace(seg, tokyo)!;
+    const tokyoSuggestion = suggestDayForPlace(trip, seg, tokyo)!;
     expect(tokyoSuggestion.date).toBe('2026-04-01');
     expect(tokyoSuggestion.label).toContain('住宿');
 
@@ -739,5 +739,52 @@ describe('批次候選池操作（分配／移回／刪除）', () => {
     const none = removePlaces(trip, []);
     expect(none.removed).toBe(0);
     expect(none.trip.updatedAt).toBe(trip.updatedAt);
+  });
+});
+
+describe('尾段回程日排程', () => {
+  it('尾段 endDate 可批次分配與拖曳移動；非尾段的 endDate 仍不可分配', () => {
+    const trip = makeTrip();
+    const seg1 = trip.segments[0]!;
+    const seg2 = trip.segments[1]!;
+    const p = createPlace({
+      segmentId: seg2.id,
+      name: '回程日景點',
+      coord: { lat: 34.9875, lng: 135.7592 },
+      assignedDate: null,
+      order: null,
+    });
+    const firstPool = createPlace({
+      segmentId: seg1.id,
+      name: '非尾段候選',
+      coord: { lat: 35.6812, lng: 139.7671 },
+      assignedDate: null,
+      order: null,
+    });
+    seg2.places.push(p);
+    seg1.places.push(firstPool);
+
+    expect(() => assignPlacesToDate(trip, [firstPool.id], '2026-04-04')).toThrow('日期不在該段排程日內');
+    const assigned = assignPlacesToDate(trip, [p.id], '2026-04-05');
+    expect(assigned.changed).toBe(1);
+    expect(assigned.trip.segments[1]!.places.find((x) => x.id === p.id)).toMatchObject({
+      assignedDate: '2026-04-05',
+      order: 1,
+    });
+
+    const moved = movePlaceToPosition(assigned.trip, p.id, '2026-04-04', 1);
+    expect(moved).not.toBeNull();
+    expect(moved!.segments[1]!.places.find((x) => x.id === p.id)?.assignedDate).toBe('2026-04-04');
+    expect(() => movePlaceToPosition(moved!, firstPool.id, '2026-04-04', 1)).toThrow(
+      '日期不在該段排程日內',
+    );
+  });
+
+  it('尾段 endDate 的建議分配會納入最近中心點', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[1]!;
+    const suggestion = suggestDayForPlace(trip, seg, { lat: 34.9858, lng: 135.7588 })!;
+    expect(suggestion).not.toBeNull();
+    expect(['2026-04-04', '2026-04-05']).toContain(suggestion.date);
   });
 });

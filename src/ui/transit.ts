@@ -1,5 +1,5 @@
 import { estimateTravelMinutes, haversineKm, isValidCoord } from '../check/geo';
-import { scheduleDates } from '../model/dates';
+import { segmentScheduleDates } from '../model/dates';
 import type { Coord, LocalDate, Place, Segment, Trip } from '../model/types';
 
 export type ActualField =
@@ -181,7 +181,7 @@ export function buildSegmentTransitDays(
 ): Array<{ date: LocalDate; legs: TransitLeg[]; summary: TransitDaySummary | null }> {
   const segment = trip.segments.find((s) => s.id === segmentId);
   if (!segment) return [];
-  return scheduleDates(segment.startDate, segment.endDate).map((date) => {
+  return segmentScheduleDates(trip, segment).map((date) => {
     const legs = buildDayTransitLegs(trip, segmentId, date);
     return { date, legs, summary: summarizeDayTransit(legs) };
   });

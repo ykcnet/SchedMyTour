@@ -172,4 +172,19 @@ describe('當日往返日設定', () => {
     expect(validateExportFile(buildExportFile([removed])).ok).toBe(true);
     expect(() => removeDayTrip(trip, 'missing', '2026-04-02')).toThrow('找不到');
   });
+
+  it('尾段 endDate 可新增當日往返；非尾段 endDate 仍不可', () => {
+    const trip = makeTrip();
+    const seg1 = trip.segments[0]!;
+    const seg2 = trip.segments[1]!;
+    const withTrip = buildDayTripUpsert(
+      trip,
+      seg2.id,
+      inputOf({ date: '2026-04-05', centerName: '回程日中心' }),
+    );
+    expect(withTrip.segments[1]!.dayTrips.map((d) => d.date)).toEqual(['2026-04-05']);
+    expect(() => buildDayTripUpsert(trip, seg1.id, inputOf({ date: '2026-04-04' }))).toThrow(
+      '當日往返日日期必須落在該段排程日內',
+    );
+  });
 });

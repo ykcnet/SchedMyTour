@@ -382,4 +382,29 @@ describe('buildAiPreviewInfo（AI 匯入預覽模擬）', () => {
     expect(farMessages.some((m) => m.includes('估計市區交通'))).toBe(true);
     expect(farMessages.some((m) => m.includes('→ 既有遠點'))).toBe(false);
   });
+
+  it('AI 預覽：首日新景點早於去程抵達時間時顯示 C9 錯誤', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.places = [];
+    trip.transfers[0]!.arrival = '2026-04-01T10:00';
+    const info = buildAiPreviewInfo(trip, [
+      resolvedDay(seg.id, [{ name: '首日新景點', coord: { lat: 35.6812, lng: 139.7671 } }]),
+    ]);
+    const c9 = info.boundaryByDate.get('2026-04-01') ?? [];
+    expect(c9).toHaveLength(1);
+    expect(c9[0]).toMatchObject({ code: 'C9', severity: 'error', date: '2026-04-01' });
+    expect(c9[0]!.message).toContain('首日新景點');
+  });
+
+  it('AI 預覽：匯入前既有相同 C9 不重複顯示', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    trip.transfers[0]!.arrival = '2026-04-01T10:00';
+    // 既有首景點 東京站 09:00 早於 10:00，匯入新景點不改變首景點 → 不列預覽 C9
+    const info = buildAiPreviewInfo(trip, [
+      resolvedDay(seg.id, [{ name: '下午新景點', coord: { lat: 35.6812, lng: 139.7671 } }]),
+    ]);
+    expect(info.boundaryByDate.get('2026-04-01')).toBeUndefined();
+  });
 });

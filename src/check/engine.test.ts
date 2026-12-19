@@ -205,18 +205,19 @@ describe('C2 日期與交通銜接', () => {
   it('各筆城市間交通時間重疊 → 錯誤', () => {
     const trip = makeTrip();
     const inter = trip.transfers[1]!;
-    inter.departure = '2026-04-01T11:00';
-    inter.arrival = '2026-04-01T12:00';
+    // 去程 08:00 東京抵達；段間 07:00–08:30 東京出發與去程重疊
+    inter.departure = '2026-04-01T07:00';
+    inter.arrival = '2026-04-01T08:30';
     const c2 = byCode(runChecks(trip), 'C2');
     expect(c2.some((r) => r.severity === 'error' && r.message.includes('時間重疊'))).toBe(true);
   });
 
   it('前一筆抵達時間等於下一筆出發時間 → 不算重疊', () => {
     const trip = makeTrip();
-    // 去程抵達 2026-04-01T12:00 東京（03:00Z）；段間改為同日 12:00 東京出發（03:00Z）
+    // 去程抵達 2026-04-01T08:00 東京（23:00Z）；段間改為同日 08:00 東京出發（23:00Z）
     const inter = trip.transfers[1]!;
-    inter.departure = '2026-04-01T12:00';
-    inter.arrival = '2026-04-01T14:00';
+    inter.departure = '2026-04-01T08:00';
+    inter.arrival = '2026-04-01T10:00';
     const c2 = byCode(runChecks(trip), 'C2');
     expect(c2.some((r) => r.message.includes('時間重疊'))).toBe(false);
   });
@@ -556,8 +557,8 @@ describe('C4 每日活動時數', () => {
   it('相鄰景點交通時間：實填優先，未填用粗估', () => {
     const trip = makeTrip();
     const first = trip.segments[0]!.places[0]!;
-    // 4/1 另含去程交通 180 分：粗估 242.2 + 180 = 422.2；實填 5 分則為 231.1 + 180 = 411.1
-    trip.dailyMaxMinutes = 420;
+    // 4/1 另含去程交通 120 分：粗估 242.2 + 120 = 362.2；實填 5 分則為 231.1 + 120 = 351.1
+    trip.dailyMaxMinutes = 360;
 
     first.actualTravelToNextMinutes = null;
     expect(
@@ -855,6 +856,147 @@ describe('C6 開放時間與公休日', () => {
   });
 });
 
+describe('C9 首末日行程與交通抵達／出發時間衝突', () => {
+  it('乾淨行程沒有 C9；首日落後於抵達時間才報錯', () => {
+    const clean = makeTrip();
+    expect(byCode(runChecks(clean), 'C9')).toHaveLength(0);
+
+    const trip = makeTrip();
+    trip.transfers[0]!.arrival = '2026-04-01T10:00';
+    const c9 = byCode(runChecks(trip), 'C9');
+    expect(c9).toHaveLength(1);
+    expect(c9[0]).toMatchObject({
+      code: 'C9',
+      severity: 'error',
+      step: 5,
+      segmentId: trip.segments[0]!.id,
+      placeId: trip.segments[0]!.places[0]!.id,
+      date: '2026-04-01',
+    });
+    expect(c9[0]!.message).toContain('10:00');
+    expect(c9[0]!.message).toContain('東京站');
+    expect(c9[0]!.message).toContain('早於抵達時間');
+  });
+
+  it('首日無景點、Transfer 不完整或日期不符時不產生 C9', () => {
+    const noPlaces = makeTrip();
+    noPlaces.segments[0]!.places = [];
+    noPlaces.transfers[0]!.arrival = '2026-04-01T10:00';
+    expect(byCode(runChecks(noPlaces), 'C9')).toHaveLength(0);
+
+    const draftTransfer = makeTrip();
+    draftTransfer.transfers[0]!.arrival = null;
+    expect(byCode(runChecks(draftTransfer), 'C9')).toHaveLength(0);
+
+    const missingTransfer = makeTrip();
+    missingTransfer.transfers = [];
+    expect(byCode(runChecks(missingTransfer), 'C9')).toHaveLength(0);
+
+    const otherDate = makeTrip();
+    otherDate.transfers[0]!.arrival = '2026-04-02T10:00';
+    expect(byCode(runChecks(otherDate), 'C9')).toHaveLength(0);
+
+    // 抵達時間恰好等於首景點預估抵達（09:00）不報
+    const sameTime = makeTrip();
+    sameTime.transfers[0]!.arrival = '2026-04-01T09:00';
+    expect(byCode(runChecks(sameTime), 'C9')).toHaveLength(0);
+
+    // 末日景點缺停留時間無法推算離開，保守不報
+    const unknownStay = makeTrip();
+    const lastSeg = unknownStay.segments[1]!;
+    lastSeg.places.push(
+      createPlace({
+        segmentId: lastSeg.id,
+        name: '停留未填',
+        coord: { lat: 34.9858, lng: 135.7588 },
+        assignedDate: '2026-04-05',
+        order: 1,
+      }),
+    );
+    expect(byCode(runChecks(unknownStay), 'C9')).toHaveLength(0);
+  });
+
+  it('單日行程不產生 C9', () => {
+    const trip = createTrip({
+      name: '一日遊',
+      originName: '台北',
+      originTimezone: 'Asia/Taipei',
+      startDate: '2026-04-01',
+      endDate: '2026-04-01',
+    });
+    trip.transfers.push({
+      id: '00000000-0000-4000-8000-000000000001',
+      nodeType: 'manual',
+      fromSegmentId: null,
+      toSegmentId: null,
+      originName: '台北',
+      originTimezone: 'Asia/Taipei',
+      destinationName: '台北',
+      destinationTimezone: 'Asia/Taipei',
+      mode: 'other',
+      departure: '2026-04-01T09:00',
+      arrival: '2026-04-01T10:00',
+    });
+    expect(byCode(runChecks(trip), 'C9')).toHaveLength(0);
+  });
+
+  it('末日景點預估離開晚於回程出發時間才報錯；早於出發不報', () => {
+    const trip = makeTrip();
+    const lastSeg = trip.segments[1]!;
+    const late = createPlace({
+      segmentId: lastSeg.id,
+      name: '機場前最後採買',
+      coord: { lat: 34.9858, lng: 135.7588 },
+      assignedDate: '2026-04-05',
+      order: 1,
+      stayMinutes: 420,
+    });
+    lastSeg.places.push(late);
+    const c9 = byCode(runChecks(trip), 'C9');
+    expect(c9).toHaveLength(1);
+    expect(c9[0]).toMatchObject({
+      code: 'C9',
+      severity: 'error',
+      step: 5,
+      segmentId: lastSeg.id,
+      placeId: late.id,
+      date: '2026-04-05',
+    });
+    expect(c9[0]!.message).toContain('14:00');
+    expect(c9[0]!.message).toContain('機場前最後採買');
+    expect(c9[0]!.message).toContain('晚於出發時間');
+
+    late.stayMinutes = 60;
+    expect(byCode(runChecks(trip), 'C9')).toHaveLength(0);
+  });
+
+  it('末日有多個景點時以最後一個景點的預估離開時間判斷', () => {
+    const trip = makeTrip();
+    const lastSeg = trip.segments[1]!;
+    const first = createPlace({
+      segmentId: lastSeg.id,
+      name: '上午景點',
+      coord: { lat: 34.9858, lng: 135.7588 },
+      assignedDate: '2026-04-05',
+      order: 1,
+      stayMinutes: 60,
+    });
+    const last = createPlace({
+      segmentId: lastSeg.id,
+      name: '下午景點',
+      coord: { lat: 34.9858, lng: 135.7588 },
+      assignedDate: '2026-04-05',
+      order: 2,
+      stayMinutes: 300,
+    });
+    lastSeg.places.push(first, last);
+    const c9 = byCode(runChecks(trip), 'C9');
+    expect(c9).toHaveLength(1);
+    expect(c9[0]!.placeId).toBe(last.id);
+    expect(c9[0]!.message).toContain('下午景點');
+  });
+});
+
 describe('R1 / R2 人工提醒', () => {
   it('不論行程內容，R1、R2 一律列為提醒', () => {
     const trip = createTrip({
@@ -882,7 +1024,7 @@ describe('R1 / R2 人工提醒', () => {
     trip.segments[0]!.lodging = null;
     const results = runChecks(trip);
     for (const result of results) {
-      expect(result.code).toMatch(/^C[1-8]$|^R[12]$/);
+      expect(result.code).toMatch(/^C[1-9]$|^R[12]$/);
       expect(result.step).toBeGreaterThanOrEqual(2);
       expect(result.step).toBeLessThanOrEqual(7);
       expect(result.message.length).toBeGreaterThan(0);

@@ -236,6 +236,15 @@
   - 以 headless Chrome 由 `icon.svg` 重新產出 `icon-192.png`、`icon-512.png`、`icon-maskable-192.png`、`icon-maskable-512.png`、`apple-touch-icon.png`（180×180）；README 圖示說明同步更新。
   - 測試：`npx vitest run` 29 files／367 tests、`tsc`、`build`、`smoke` 通過；線上 `v0.2.0 #51`、`sw.js` BUILD_ID `0.2.0-51-5421ab8`。
 
+- [已做] **尾段回程日納入排程＋首末日 C9 衝突檢查＋AI 日期標題變體解析（2026-12-19，未 commit／部署）**：
+  - 需求：香港五日遊 2027-02-03～02-07 的 AI 行程有 2027-02-07 規劃，原本因尾段排程日 `[startDate, endDate)` 半開而略過；使用者確認尾段回程日 `endDate` 納入排程，且 AI 排程已考量首末日特殊情況，只需檢查抵達／離開時間衝突並發出警告或錯誤，並加強首末日文字／日期解析。
+  - `src/model/dates.ts`：新增 `isLastSegment`／`segmentScheduleDates`／`isSegmentScheduleDate`；非尾段維持 `[startDate, endDate)`，尾段（`endDate === trip.endDate`）排程日多含 `endDate`；既有 `scheduleDates` 半開 helper 不變。
+  - 全專案排程日改用 helper：`src/ui/places.ts`（含 `suggestDayForPlace(trip, segment, coord)` 簽名更新）、`src/ui/dayTrip.ts`、`src/ui/skeleton.ts`、`src/check/engine.ts`（C3 範圍與 C4/C6/C7 日迴圈）、`src/check/route.ts`（C7/C8）、`src/ui/transit.ts`、`src/ui/itinerary.ts`、`src/ui/aiItinerary.ts`（planAiDays／apply diff）、`src/ui/app.ts`（日期卡、批次分配、候選池、表單選項）。
+  - 新 C9「首末日景點與抵達／離開時間衝突」：`CheckResult.code` 加 `C9`；`src/check/dayTiming.ts` 抽出共用 `estimateDayArrivals`／`sortedDayPlaces`／`legMinutes`（engine 與 boundary 共用），`src/check/boundary.ts` 提供 `checkC9`（route 與 engine 共用，避免 route↔engine 循環 import）；以去程 Transfer 抵達當地時間比對首日首個景點預估抵達（早於抵達 → error），以回程 Transfer 出發當地時間比對末日最後景點預估離開（晚於出發 → error；跨日顯示「翌日」）；單日行程、Transfer 不完整／日期不符／無景點／停留時間未知不報；`runChecks` 納入、`step=5` 帶 `segmentId`/`date`/`placeId`；`buildAiPreviewInfo.boundaryByDate` 計算模擬後 C9 並在 AI 預覽每日顯示；規格與 README 更新為 C1–C9。
+  - `src/ui/aiItinerary.ts`：AI 標題日期解析支援 `YYYY/M/D`、`YYYY.M.D`、`YYYY年M月D日` 並正規化為 `YYYY-MM-DD`，原 `YYYY-MM-DD` 行為不變；無效日期警告保留原始寫法。
+  - 測試：新增／更新 dates helper、engine C9（乾淨行程、首日早於抵達、末日晚於出發、取首／末景點、缺 Transfer／日期不符／無景點）、route AI 預覽 C9、aiItinerary 日期變體與 2027-02-07 對應、places/dayTrip/skeleton 尾段日期、fixture 去程改為 05:00–08:00（避免乾淨行程首日 09:00 景點與 12:00 抵達造成 C9 誤報）及相關 ICS／Markdown 預期更新。
+  - 測試：29 files、381 tests passed；`tsc`、`build`、`smoke` 通過。critic 審查後修正：C9 抽離 `boundary.ts`／`dayTiming.ts` 去除循環 import、補 C9 單日/缺 Transfer/同時間/缺停留等邊界測試、`aiItinerary.test` helper 改用 `isSegmentScheduleDate`、步驟 5 段摘要改顯示實際排程日範圍（尾段含退房／回程日）。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `5421ab8`（v0.2.0・版本序 51，PWA 圖示改紅色地圖釘並收窄寬度）；版本序隨每次提交自動 +1。

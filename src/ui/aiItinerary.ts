@@ -1,4 +1,4 @@
-import { isValidLocalDate } from '../model/dates';
+import { isSegmentScheduleDate, isValidLocalDate } from '../model/dates';
 import { createPlace } from '../model/factories';
 import { normalizeTags } from '../model/tags';
 import type { Coord, Money, Place, Segment, Trip } from '../model/types';
@@ -76,13 +76,29 @@ function parsePlaceContent(content: string): AiPlacePlan {
   return place;
 }
 
+const DATE_HEADING_RE =
+  /(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{4})\/(\d{1,2})\/(\d{1,2})|(\d{4})\.(\d{1,2})\.(\d{1,2})|(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日)/;
+
+/** 解析標題中的日期（YYYY-MM-DD、YYYY/M/D、YYYY.M.D、YYYY年M月D日），正規化為零填充 YYYY-MM-DD */
+function matchHeadingDate(content: string): { raw: string; date: string } | null {
+  const match = DATE_HEADING_RE.exec(content);
+  if (!match) return null;
+  const raw = match[0];
+  const groups = match.slice(1).filter((value): value is string => value !== undefined);
+  if (groups.length < 3) return null;
+  const [y, mo, d] = groups.map(Number);
+  const date = `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return { raw, date };
+}
+
 /**
  * 解析固定模板的 AI 行程 Markdown：
  *   ## 2026-04-01（三）東京
  *   1. 淺草寺（停留 90 分，必去）
  *   2. 東京晴空塔（停留 60 分）
  *     - 備註：晚上看夜景
- * 也容忍標題用 ###、景點用半形括號或粗體、括號內寫門票與備註。
+ * 也容忍標題用 ###、景點用半形括號或粗體、括號內寫門票與備註；
+ * 日期標題另接受 2027/2/7、2027.2.7、2027年2月7日 等常見 AI 輸出格式。
  */
 export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
   const days: AiDayPlan[] = [];
@@ -99,17 +115,17 @@ export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
     const heading = /^\s{0,3}(#{2,6})\s+(.*)$/.exec(raw);
     if (heading) {
       const content = heading[2]!.replace(/\*\*/g, '').trim();
-      const dateMatch = /(\d{4}-\d{2}-\d{2})/.exec(content);
+      const dateMatch = matchHeadingDate(content);
       if (dateMatch) {
-        const date = dateMatch[1]!;
+        const { raw, date } = dateMatch;
         if (!isValidLocalDate(date)) {
-          warnings.push(`第 ${lineNo} 行日期無效（${date}），已略過此日`);
+          warnings.push(`第 ${lineNo} 行日期無效（${raw}），已略過此日`);
           currentDay = null;
           currentPlace = null;
           return;
         }
         const title = content
-          .replace(date, '')
+          .replace(raw, '')
           .trim()
           .replace(/^[（(]\s*[一二三四五六日天]\s*[)）]/, '')
           .replace(/^[\s\-—–:：]+/, '')
@@ -178,11 +194,11 @@ export interface PlannedAiDay extends AiDayPlan {
   segmentName: string | null;
 }
 
-/** 把解析出的日期對應到行程的段（須落在該段排程日 [startDate, endDate) 內） */
+/** 把解析出的日期對應到行程的段（依排程日：非尾段 [startDate, endDate)、尾段含 endDate） */
 export function planAiDays(trip: Trip, days: AiDayPlan[]): PlannedAiDay[] {
   return days.map((day) => {
     const segment = isValidLocalDate(day.date)
-      ? trip.segments.find((s) => day.date >= s.startDate && day.date < s.endDate)
+      ? trip.segments.find((s) => isSegmentScheduleDate(trip, s, day.date))
       : undefined;
     return {
       ...day,
@@ -337,7 +353,7 @@ export function applyAiItineraryImport(
       continue;
     }
     const segment = trip.segments.find((s) => s.id === day.segmentId);
-    if (!segment || day.date < segment.startDate || day.date >= segment.endDate) {
+    if (!segment || !isSegmentScheduleDate(trip, segment, day.date)) {
       skipped += day.resolvedPlaces.length;
       continue;
     }
@@ -506,7 +522,7 @@ export function applyAiItineraryImport(
         list.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
       }
       for (const date of affectedDates) {
-        if (date < segment.startDate || date >= segment.endDate) continue;
+        if (!isSegmentScheduleDate(updated, segment, date)) continue;
         const ids = [...(manualOrder.get(date)?.map((p) => p.id) ?? []), ...(dateAiIds.get(date) ?? [])];
         let order = 1;
         for (const id of ids) {

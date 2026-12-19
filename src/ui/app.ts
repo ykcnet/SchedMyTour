@@ -2,7 +2,7 @@ import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { runChecks, isValidCoord } from '../check/engine';
 import { buildAiPreviewInfo } from '../check/route';
-import { addDays, formatMinutes, isValidLocalDate, scheduleDates } from '../model/dates';
+import { addDays, formatMinutes, isLastSegment, isValidLocalDate, segmentScheduleDates } from '../model/dates';
 import {
   collectPlaceTags,
   completeTagToken,
@@ -2681,6 +2681,16 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               el('div', { class: 'field-hint' }, el('span', { class: 'badge sev-warning' }, r.code), ` ${r.message}`),
             );
           }
+          for (const r of previewInfo.boundaryByDate.get(day.date) ?? []) {
+            dayBox.append(
+              el(
+                'div',
+                { class: 'field-hint' },
+                el('span', { class: `badge sev-${r.severity}` }, r.code),
+                ` ${r.message}`,
+              ),
+            );
+          }
         }
       }
       dayNodes.push(dayBox);
@@ -3119,7 +3129,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   }
 
   function renderPlaceSegmentCard(trip: Trip, segment: Segment): HTMLElement {
-    const dates = scheduleDates(segment.startDate, segment.endDate);
+    const dates = segmentScheduleDates(trip, segment);
     const unassignedCount = segment.places.filter((p) => p.assignedDate === null).length;
     const children: Node[] = [];
 
@@ -3135,11 +3145,14 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const stationText = nearestStation
       ? `${nearestStation.name}（${stationKindLabel(nearestStation.kind)}，距住宿 ${nearestStation.distanceKm.toFixed(2)} km）`
       : '未設定（可到步驟 4 查詢或手動輸入）';
+    const scheduleRange = isLastSegment(trip, segment)
+      ? `排程日 ${segment.startDate} ～ ${segment.endDate}（含退房／回程日 ${segment.endDate}）`
+      : `排程日 ${segment.startDate} ～ ${addDays(segment.endDate, -1)}（退房日 ${segment.endDate}）`;
     children.push(
       el(
         'p',
         { class: 'meta' },
-        `排程日 ${segment.startDate} ～ ${segment.endDate}（退房日）・景點參考半徑 ${radiusText(segment.placeRadiusKm)}・候選池 ${unassignedCount} 個`,
+        `${scheduleRange}・景點參考半徑 ${radiusText(segment.placeRadiusKm)}・候選池 ${unassignedCount} 個`,
       ),
     );
     children.push(
@@ -3228,7 +3241,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const selectedIds = new Set(validPlaceSelection(segment));
     const tagFilter = renderTagFilter(segment);
     if (tagFilter) children.push(tagFilter);
-    const batchBar = renderBatchTagBar(segment, selectedIds);
+    const batchBar = renderBatchTagBar(trip, segment, selectedIds);
     if (batchBar) children.push(batchBar);
     for (const date of dates) children.push(renderDayBox(trip, segment, date, selectedIds));
     children.push(renderCandidatePool(trip, segment, selectedIds));
@@ -3271,7 +3284,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   }
 
   /** 批次標籤列：有效選取 ≥ 1 才顯示；放在標籤篩選列之後、每日清單之前 */
-  function renderBatchTagBar(segment: Segment, selectedIds: Set<string>): HTMLElement | null {
+  function renderBatchTagBar(trip: Trip, segment: Segment, selectedIds: Set<string>): HTMLElement | null {
     if (selectedIds.size === 0) return null;
     const commonSet = new Set<string>(COMMON_PLACE_TAGS);
     const customTags = collectPlaceTags(segment.places)
@@ -3314,7 +3327,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       },
       '清除選取',
     );
-    const dates = scheduleDates(segment.startDate, segment.endDate);
+    const dates = segmentScheduleDates(trip, segment);
     const assignSelect = el(
       'select',
       {
@@ -3722,7 +3735,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
   }
 
   function renderCandidatePool(
-    _trip: Trip,
+    trip: Trip,
     segment: Segment,
     selectedIds: Set<string>,
   ): HTMLElement {
@@ -3742,10 +3755,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       box.append(el('p', { class: 'meta' }, `無符合「${activeTag}」標籤的景點`));
       return box;
     }
-    const dates = scheduleDates(segment.startDate, segment.endDate);
+    const dates = segmentScheduleDates(trip, segment);
     for (const place of visible) {
       const lodgingDistance = distanceToAnchor(segment, null, place.coord);
-      const suggested = suggestDayForPlace(segment, place.coord);
+      const suggested = suggestDayForPlace(trip, segment, place.coord);
       const info: string[] = [];
       info.push(lodgingDistance === null ? '距住宿：無法計算' : `距住宿 ${lodgingDistance.toFixed(2)} km`);
       if (suggested) {
@@ -4801,7 +4814,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       el(
         'p',
         { class: 'meta' },
-        '自動檢查 C1–C8 與人工提醒 R1–R2；點擊任一結果會跳到對應步驟並開啟可編輯的欄位，步驟列狀態也會即時更新。',
+        '自動檢查 C1–C9 與人工提醒 R1–R2；點擊任一結果會跳到對應步驟並開啟可編輯的欄位，步驟列狀態也會即時更新。',
       ),
       el(
         'div',

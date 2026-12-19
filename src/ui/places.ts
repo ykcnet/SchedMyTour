@@ -1,5 +1,5 @@
 import { haversineKm, isValidCoord } from '../check/engine';
-import { isValidTime, scheduleDates } from '../model/dates';
+import { isSegmentScheduleDate, isValidTime, segmentScheduleDates } from '../model/dates';
 import { createPlace } from '../model/factories';
 import { normalizeTags, parseTagsText } from '../model/tags';
 import type {
@@ -294,8 +294,7 @@ export function assignPlacesToDate(
     const selected = segment.places.filter((p) => idSet.has(p.id));
     if (selected.length === 0) continue;
     if (date !== null) {
-      const days = scheduleDates(segment.startDate, segment.endDate);
-      if (!days.includes(date)) throw new Error('日期不在該段排程日內');
+      if (!isSegmentScheduleDate(updated, segment, date)) throw new Error('日期不在該段排程日內');
     }
     const before = new Map(
       selected.map((p) => [p.id, { assignedDate: p.assignedDate, order: p.order }] as const),
@@ -405,8 +404,7 @@ export function movePlaceToDay(
   const updated = structuredClone(trip);
   const { segment, place } = findPlaceLocation(updated, placeId);
   if (date !== null) {
-    const days = scheduleDates(segment.startDate, segment.endDate);
-    if (!days.includes(date)) throw new Error('日期不在該段排程日內');
+    if (!isSegmentScheduleDate(updated, segment, date)) throw new Error('日期不在該段排程日內');
     const siblings = segment.places.filter((p) => p.id !== placeId && p.assignedDate === date);
     const maxOrder = siblings.reduce((max, p) => Math.max(max, p.order ?? 0), 0);
     place.assignedDate = date;
@@ -473,8 +471,7 @@ export function movePlaceToPosition(
     return updated;
   }
 
-  const days = scheduleDates(segment.startDate, segment.endDate);
-  if (!days.includes(targetDate)) throw new Error('日期不在該段排程日內');
+  if (!isSegmentScheduleDate(updated, segment, targetDate)) throw new Error('日期不在該段排程日內');
 
   const byDate = (date: string): Place[] =>
     segment.places
@@ -551,10 +548,10 @@ export interface SuggestedDay {
 }
 
 /** 找距離景點最近的排程日（含當日往返中心點），作為分群／分配參考 */
-export function suggestDayForPlace(segment: Segment, coord: Coord): SuggestedDay | null {
+export function suggestDayForPlace(trip: Trip, segment: Segment, coord: Coord): SuggestedDay | null {
   if (!isValidCoord(coord)) return null;
   let best: SuggestedDay | null = null;
-  for (const date of scheduleDates(segment.startDate, segment.endDate)) {
+  for (const date of segmentScheduleDates(trip, segment)) {
     const anchor = dayAnchor(segment, date);
     if (!anchor) continue;
     const distanceKm = haversineKm(anchor.coord, coord);
@@ -578,7 +575,7 @@ export function applyAssignmentSuggestion(
   const segment = updated.segments.find((s) => s.id === segmentId);
   if (!segment) throw new Error('找不到對應的段');
 
-  const dates = scheduleDates(segment.startDate, segment.endDate);
+  const dates = segmentScheduleDates(updated, segment);
   const anchors = dates
     .map((date) => ({ date, anchor: dayAnchor(segment, date) }))
     .filter((entry): entry is { date: LocalDate; anchor: DayAnchor } => entry.anchor !== null);

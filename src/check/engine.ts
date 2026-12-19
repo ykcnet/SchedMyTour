@@ -2,34 +2,38 @@ import {
   datePart,
   diffDays,
   formatMinutes,
+  isSegmentScheduleDate,
   isValidLocalDate,
   isValidLocalDateTime,
   isValidTime,
   isValidTimeZone,
   localDateTimeToUtc,
   minutesOfTime,
-  scheduleDates,
+  segmentScheduleDates,
   weekdayOf,
 } from '../model/dates';
-import {
-  DEFAULT_DAILY_MAX_MINUTES,
-  DEFAULT_DAY_START_TIME,
-} from '../model/factories';
+import { DEFAULT_DAILY_MAX_MINUTES } from '../model/factories';
 import type {
   CheckResult,
   Coord,
   LocalDate,
-  LocalTime,
-  Place,
   Segment,
   Transfer,
   Trip,
 } from '../model/types';
 
 // 距離與時間粗估的基礎函式集中於 geo.ts（route.ts 與 transit.ts 共用，避免循環依賴）
-import { estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
+import { haversineKm, isValidCoord } from './geo';
 export { WALK_SPEED_KMH, WALK_THRESHOLD_KM, TRANSIT_SPEED_KMH, TRANSIT_WAIT_MINUTES, estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
 import { checkRouteReasonableness, detectCoordAnomalies } from './route';
+import { checkC9 } from './boundary';
+import {
+  estimateDayArrivals,
+  isNonNegativeNumber,
+  legMinutes,
+  sortedDayPlaces,
+  type ArrivalInfo,
+} from './dayTiming';
 
 type ResultExtra = Pick<Partial<CheckResult>, 'segmentId' | 'placeId' | 'transferId' | 'date'>;
 
@@ -59,10 +63,6 @@ function isPositiveNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
-function isNonNegativeNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
 function isSingleDay(trip: Trip): boolean {
   return trip.startDate === trip.endDate;
 }
@@ -77,6 +77,9 @@ function isDraft(t: Transfer): boolean {
 
 interface TransferTimes {
   transfer: Transfer;
+  /** 已驗證格式的當地日期時間字串（originTimezone／destinationTimezone） */
+  departure: string;
+  arrival: string;
   depUtc: number;
   arrUtc: number;
   depDate: LocalDate;
@@ -94,6 +97,8 @@ function transferTimes(t: Transfer): TransferTimes | null {
     const arrUtc = localDateTimeToUtc(arrival, destinationTimezone);
     return {
       transfer: t,
+      departure,
+      arrival,
       depUtc,
       arrUtc,
       depDate: datePart(departure),
@@ -112,11 +117,6 @@ function completeTransferTimes(trip: Trip): TransferTimes[] {
     if (tt) times.push(tt);
   }
   return times;
-}
-
-function legMinutes(from: Coord, to: Coord, actualMinutes?: number | null): number {
-  if (isNonNegativeNumber(actualMinutes)) return actualMinutes;
-  return estimateTravelMinutes(haversineKm(from, to));
 }
 
 function checkC1(trip: Trip): CheckResult[] {
@@ -368,7 +368,7 @@ function checkC3(trip: Trip): CheckResult[] {
   for (const seg of trip.segments) {
     const dayTripByDate = new Map<string, (typeof seg.dayTrips)[number]>();
     for (const dt of seg.dayTrips) {
-      if (!isValidLocalDate(dt.date) || dt.date < seg.startDate || dt.date >= seg.endDate) {
+      if (!isSegmentScheduleDate(trip, seg, dt.date)) {
         out.push(
           error('C3', 5, `當日往返日 ${dt.date} 不在「${seg.destinationName}」的排程日內`, {
             segmentId: seg.id,
@@ -401,7 +401,7 @@ function checkC3(trip: Trip): CheckResult[] {
       if (place.assignedDate === null) continue;
 
       const { assignedDate } = place;
-      if (!isValidLocalDate(assignedDate) || assignedDate < seg.startDate || assignedDate >= seg.endDate) {
+      if (!isSegmentScheduleDate(trip, seg, assignedDate)) {
         out.push(
           error('C3', 5, `景點「${place.name}」分配日期 ${assignedDate} 不在「${seg.destinationName}」的排程日內`, {
             segmentId: seg.id,
@@ -486,7 +486,7 @@ function checkC4(trip: Trip): CheckResult[] {
   const allTimes = completeTransferTimes(trip);
 
   for (const seg of trip.segments) {
-    for (const date of scheduleDates(seg.startDate, seg.endDate)) {
+    for (const date of segmentScheduleDates(trip, seg)) {
       const dayTrip = seg.dayTrips.find((d) => d.date === date);
       const places = seg.places
         .filter((p) => p.assignedDate === date)
@@ -686,70 +686,13 @@ function checkC5(trip: Trip): CheckResult[] {
   return out;
 }
 
-interface ArrivalInfo {
-  arrival: number | null;
-  stayKnown: boolean;
-}
-
-function sortedDayPlaces(seg: Segment, date: LocalDate): Place[] {
-  return seg.places
-    .filter((p) => p.assignedDate === date)
-    .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
-}
-
-function estimateDayArrivals(trip: Trip, seg: Segment, date: LocalDate): Map<string, ArrivalInfo> {
-  const result = new Map<string, ArrivalInfo>();
-  const startTime: LocalTime = isValidTime(trip.dayStartTime) ? trip.dayStartTime : DEFAULT_DAY_START_TIME;
-  let cursor: number | null = minutesOfTime(startTime);
-
-  const dayTrip = seg.dayTrips.find((d) => d.date === date);
-  const anchorCoord: Coord | null = dayTrip
-    ? isValidCoord(dayTrip.centerCoord)
-      ? dayTrip.centerCoord
-      : null
-    : seg.lodging && isValidCoord(seg.lodging.coord)
-      ? seg.lodging.coord
-      : null;
-  const places = sortedDayPlaces(seg, date);
-
-  for (let i = 0; i < places.length; i++) {
-    const place = places[i]!;
-    if (cursor !== null) {
-      let travel = 0;
-      if (i === 0) {
-        if (anchorCoord && isValidCoord(place.coord)) {
-          travel = legMinutes(anchorCoord, place.coord, place.actualTravelFromAnchorMinutes);
-        }
-      } else {
-        const prev = places[i - 1]!;
-        if (isValidCoord(prev.coord) && isValidCoord(place.coord)) {
-          travel = legMinutes(prev.coord, place.coord, prev.actualTravelToNextMinutes);
-        }
-      }
-      cursor += travel;
-    }
-    const stayKnown = isNonNegativeNumber(place.stayMinutes);
-    result.set(place.id, {
-      arrival: cursor === null ? null : Math.round(cursor),
-      stayKnown,
-    });
-    if (cursor !== null && stayKnown) {
-      cursor += place.stayMinutes as number;
-    } else {
-      cursor = null;
-    }
-  }
-
-  return result;
-}
-
 function checkC6(trip: Trip): CheckResult[] {
   const out: CheckResult[] = [];
 
   for (const seg of trip.segments) {
     const arrivalCache = new Map<string, Map<string, ArrivalInfo>>();
 
-    for (const date of scheduleDates(seg.startDate, seg.endDate)) {
+    for (const date of segmentScheduleDates(trip, seg)) {
       for (const place of sortedDayPlaces(seg, date)) {
         const hasHours = place.openingHours != null && Object.keys(place.openingHours).length > 0;
         const hasLastEntry = isValidTime(place.lastEntry);
@@ -835,6 +778,7 @@ export function runChecks(trip: Trip): CheckResult[] {
     ...checkC6(trip),
     ...checkRouteReasonableness(trip),
     ...detectCoordAnomalies(trip),
+    ...checkC9(trip),
     ...reminders(),
   ];
 }

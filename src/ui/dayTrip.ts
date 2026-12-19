@@ -1,4 +1,4 @@
-import { isValidLocalDate } from '../model/dates';
+import { isSegmentScheduleDate } from '../model/dates';
 import { newId } from '../model/factories';
 import type { DayTrip, DayTripMode, Trip } from '../model/types';
 
@@ -37,7 +37,7 @@ export function buildDayTripUpsert(
       : undefined;
   if (editingDayTripId !== undefined && !existing) throw new Error('找不到當日往返設定');
 
-  if (!isValidLocalDate(input.date) || input.date < segment.startDate || input.date >= segment.endDate) {
+  if (!isSegmentScheduleDate(updated, segment, input.date)) {
     throw new Error('當日往返日日期必須落在該段排程日內');
   }
   if (segment.dayTrips.some((d) => d.date === input.date && d.id !== editingDayTripId)) {

@@ -7,12 +7,16 @@ import {
   isValidLocalDate,
   isValidLocalDateTime,
   isValidTime,
+  isLastSegment,
+  isSegmentScheduleDate,
   isValidTimeZone,
   localDateTimeToUtc,
   minutesOfTime,
   scheduleDates,
+  segmentScheduleDates,
   weekdayOf,
 } from './dates';
+import { makeTrip } from '../test/fixtures';
 
 describe('日期與時間工具', () => {
   it('驗證當地日期格式與真實日曆日', () => {
@@ -54,6 +58,26 @@ describe('日期與時間工具', () => {
       '2026-04-03',
     ]);
     expect(scheduleDates('2026-04-01', '2026-04-01')).toEqual([]);
+  });
+
+  it('段排程日：只有尾段（endDate === trip.endDate）額外包含 endDate', () => {
+    const trip = makeTrip(); // seg1 04-01～04-04、seg2 04-04～04-05
+    const [seg1, seg2] = trip.segments;
+    expect(isLastSegment(trip, seg1!)).toBe(false);
+    expect(isLastSegment(trip, seg2!)).toBe(true);
+    expect(segmentScheduleDates(trip, seg1!)).toEqual(['2026-04-01', '2026-04-02', '2026-04-03']);
+    expect(segmentScheduleDates(trip, seg2!)).toEqual(['2026-04-04', '2026-04-05']);
+
+    expect(isSegmentScheduleDate(trip, seg1!, '2026-04-04')).toBe(false);
+    expect(isSegmentScheduleDate(trip, seg2!, '2026-04-04')).toBe(true);
+    expect(isSegmentScheduleDate(trip, seg2!, '2026-04-05')).toBe(true);
+    expect(isSegmentScheduleDate(trip, seg2!, '2026-04-06')).toBe(false);
+
+    // 行程延長但段未跟上時，seg2.endDate 不再等於 trip.endDate → 回到一般半開區間
+    trip.endDate = '2026-04-06';
+    expect(isLastSegment(trip, seg2!)).toBe(false);
+    expect(segmentScheduleDates(trip, seg2!)).toEqual(['2026-04-04']);
+    expect(isSegmentScheduleDate(trip, seg2!, '2026-04-05')).toBe(false);
   });
 
   it('時區轉換：日本、台灣、紐約（含夏令時間）', () => {
