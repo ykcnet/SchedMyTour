@@ -275,6 +275,11 @@
   - 使用者現有行程：修正檔已匯入的景點不會自動長出欄位，需重新匯入同一份 v4 md 並在預覽按確認套用（或到景點編輯把蓮香樓最早抵達時間設 11:30）。
   - 線上部署：`https://ykcnet.github.io/SchedMyTour/`，`sw.js` BUILD_ID `0.2.0-59-8fc42cf`（GitHub Actions 部署成功）。
 
+- [已做] **修正景點「編輯」點了看似無作用（2026-12-20，未 commit／部署）**：
+  - 原因：景點表單固定插在段卡片上方（地圖與每日清單之前），在每日清單或候選池點「編輯」後表單其實已開啟，但頁面停在原捲動位置，表單遠在畫面上方（實測手機 scrollY 6499、表單 top -5242），看起來像沒反應。
+  - `src/ui/app.ts`：新增 `pendingScrollSelector`／`applyPendingScroll`，render 後把指定元素捲入畫面中央；「新增景點」、每日清單「編輯」、候選池「編輯」設定 `pendingScrollSelector = '.place-form'`。
+  - `scripts/smoke.mjs`：新增步驟 5 檢查（捲到每日清單點淺草寺「編輯」→ 表單標題為「編輯景點：淺草寺」且 bounding rect 在視窗內 → 取消）；`tsc`、29 files／405 tests、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。

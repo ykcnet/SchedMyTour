@@ -372,6 +372,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
   let activeMaps: L.Map[] = [];
   let pendingFocusSelector: string | null = null;
+  /** 重新 render 後要捲到畫面的元素（例如從每日清單點「編輯」時，把上方景點表單捲進視窗） */
+  let pendingScrollSelector: string | null = null;
   /** 貼上解析序號：非同步展開短連結期間若使用者又解析／切換，只採用最後一次結果 */
   let importParseSeq = 0;
   /** AI 行程 Markdown 匯入的查詢序號：取消或切換時讓進行中的地理編碼失效 */
@@ -397,6 +399,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
       target.focus({ preventScroll: true });
     }
+  }
+
+  function applyPendingScroll(): void {
+    if (!pendingScrollSelector) return;
+    const selector = pendingScrollSelector;
+    pendingScrollSelector = null;
+    root.querySelector<HTMLElement>(selector)?.scrollIntoView({ block: 'center' });
   }
 
   function disposeMaps(): void {
@@ -504,6 +513,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     );
     if (trip && state.step === 5) initStep5Maps(trip);
     applyPendingFocus();
+    applyPendingScroll();
   }
 
   function exportAll(): void {
@@ -3200,6 +3210,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               state.editingPlaceId = null;
               state.importSegmentId = null;
               state.importPreview = null;
+              pendingScrollSelector = '.place-form';
               clearMessages();
               render();
             },
@@ -3737,6 +3748,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                   onclick: () => {
                     state.editingPlaceId = place.id;
                     state.addingPlaceSegmentId = null;
+                    pendingScrollSelector = '.place-form';
                     clearMessages();
                     render();
                   },
@@ -3859,6 +3871,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                   state.addingPlaceSegmentId = null;
                   state.importSegmentId = null;
                   state.importPreview = null;
+                  pendingScrollSelector = '.place-form';
                   clearMessages();
                   render();
                 },

@@ -285,6 +285,25 @@ try {
   await page.waitForSelector('.banner-ok:has-text("已分配到 2026-04-01")');
   await page.locator('.assigned-item').filter({ hasText: '銀座' }).waitFor();
 
+  log('步驟 5：從每日清單點「編輯」會開啟景點表單並捲進畫面');
+  {
+    const editItem = page.locator('.assigned-item').filter({ hasText: '淺草寺' });
+    await editItem.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await editItem.getByRole('button', { name: '編輯', exact: true }).click();
+    const editForm = page.locator('[data-place-form]');
+    await editForm.waitFor();
+    const heading = await editForm.locator('h4').textContent();
+    if (!heading || !heading.includes('編輯景點：淺草寺')) {
+      throw new Error(`點擊編輯未開啟對應景點表單：${heading ?? '(無標題)'}`);
+    }
+    const inView = await editForm.evaluate((node) => {
+      const r = node.getBoundingClientRect();
+      return r.bottom > 0 && r.top < window.innerHeight;
+    });
+    if (!inView) throw new Error('點擊編輯後表單未捲入畫面');
+    await editForm.getByRole('button', { name: '取消' }).click();
+  }
+
   log('步驟 5：拖曳排序（Pointer Events）— 把「銀座」拖到「淺草寺」之前');
   {
     const day1 = page.locator('[data-day-date="2026-04-01"]');
