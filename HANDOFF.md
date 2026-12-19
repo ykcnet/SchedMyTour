@@ -231,6 +231,11 @@
   - `scripts/smoke.mjs`：AI 匯入流程按鈕與 notice 文字同步（確認套用／已從 AI 行程匯入：新增 1、更新 0、刪除 0）。
   - 測試：29 files、367 tests passed；`tsc`、`build`、`smoke` 通過；線上 `v0.2.0 #49`、`sw.js` BUILD_ID `0.2.0-49-05b8b76`（critic 審查後修正 Medium：重複同名預覽 badge 改佇列配對、舊版候選池 AI 景點重匯時一併移除並保留手動候選池景點；Low：replaceUnmarked 相同內容補來源標記摘要）。
 
+- [已做] **PWA 圖示改紅色地圖釘並收窄寬度（2026-12-19，未 commit／部署）**：
+  - `public/icons/icon.svg`：地圖釘漸層由白色（`#ffffff`→`#dffcf6`）改為紅色（`#ef4444`→`#b91c1c`）；地圖釘路徑水平收窄約 11%（寬 224→200 viewBox 單位），內部圓半徑 62→58 保持比例。
+  - 以 headless Chrome 由 `icon.svg` 重新產出 `icon-192.png`、`icon-512.png`、`icon-maskable-192.png`、`icon-maskable-512.png`、`apple-touch-icon.png`（180×180）；README 圖示說明同步更新。
+  - 測試：`npx vitest run`、`tsc`、`build`、`smoke` 通過（詳見證據）。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `05b8b76`（v0.2.0・版本序 49，AI 行程重新匯入差異預覽與取代舊版）；版本序隨每次提交自動 +1。

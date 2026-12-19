@@ -19,7 +19,7 @@
 
 部署新版後，已開啟的 PWA 會在回到前景（或每 30 分鐘檢查）時偵測到新的 Service Worker，畫面下方顯示「有新版本可用（目前 vX #Y）」；按「重新載入」切換到新版，或按「稍後」繼續使用目前版本。Service Worker 快取名含 build id，切換後舊版快取會自動清除。
 
-PWA 圖示來源為 `public/icons/icon.svg`（青色漸層底、白色地圖釘與金色勾勾、虛線路徑）；提供 192／512 的 `any` 圖示、192／512 的 `maskable` 圖示（內容都在中央安全區）及 180×180 `apple-touch-icon.png`；`index.html` 含 iOS 主畫面與 Open Graph 頁面預覽 meta。
+PWA 圖示來源為 `public/icons/icon.svg`（青色漸層底、紅色地圖釘與金色勾勾、虛線路徑）；提供 192／512 的 `any` 圖示、192／512 的 `maskable` 圖示（內容都在中央安全區）及 180×180 `apple-touch-icon.png`；`index.html` 含 iOS 主畫面與 Open Graph 頁面預覽 meta。
 
 ## 開發
 
