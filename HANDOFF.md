@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位已上線（`c90928e`，v0.2.0・版本序 41）；前次：候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
+> 最新功能：修正 AI 行程重新匯入新舊景點並存（差異預覽、確認後以新版取代舊版 AI 景點並保留手動景點）已上線（`05b8b76`，v0.2.0・版本序 49）；前次：Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
 
 ## 目前狀態
 
@@ -222,18 +222,18 @@
   - `src/ui/shareTarget.test.ts` 新增 4 tests、`src/ui/importPlaces.test.ts` 新增 5 tests（fallback 成功／查無／丟錯／成功展開不呼叫／無標題不呼叫／標題清理）。
   - 測試：29 files、356 tests passed；`tsc`、`build` 通過；Android 實機複驗：WebAPK 更新至 `v0.2.0 #41` 後，Google Maps 分享「東京車站」→ 系統分享選單點 SchedMyTour → 「收到分享的內容」卡片 → 匯入到「香港五日遊」→ 步驟 5 預覽「可匯入 1 個景點」：東京車站（35.6810035, 139.7658621）－依分享標題定位：東京車站大飯店…，unparsed 0；已按取消未寫入，重新載入後香港五日遊仍在、分享卡片已清除。
 
-- [已做] **AI 行程重新匯入差異預覽與取代舊版（2026-12-19，未 commit／部署）**：
+- [已做] **AI 行程重新匯入差異預覽與取代舊版（2026-12-19，已部署 `05b8b76`／版本序 49）**：
   - `src/model/types.ts`／`validate.ts`：`Place` 新增 optional `source?: 'ai-import'`，schema 只接受 `'ai-import'` 或缺省；其他流程建立的景點不帶此欄位。
   - `src/ui/aiItinerary.ts`：`applyAiItineraryImport` 改為差異引擎（回傳 `{ trip, added, updated, deleted, unchanged, skipped, changes }`）：舊版基準為 trip 內所有 `source === 'ai-import'`（跨所有段，含新版已移除日期、以及被移回候選池者；`replaceUnmarked` 時納入未標記且已分配的既有景點），以「assignedDate＋trim 後名稱」配對新檔 ready 景點，分類新增／更新（含欄位變更摘要）／不變／刪除／略過；更新沿用原 Place id 並保留非 AI 欄位；同 key 的重複舊景點只沿用第一筆、其餘刪除；新檔同日同名重複略過；同日同名手動景點衝突時略過新檔景點；受影響日期重排為手動景點依原 order 在前、新檔 AI 景點依新檔順序在後且 order 連號；新檔完全沒有 ready 景點時不刪除舊版；`unmarkedAssignedPlaces` 提供 legacy 數量。`replaceUnmarked` 配對到內容完全相同的未標記景點時補上 `source: 'ai-import'` 並列 updated（摘要「補上 AI 來源標記」）；舊版候選池 AI 景點刪除變化以 `date: ''` 表示。
   - `src/ui/aiImportDraft.ts`／`app.ts`：`AiImportState` 加 `replaceUnmarked: boolean`（所有建立／restore 初始化 false）；預覽顯示「新增／更新（含變更摘要）／刪除／不變」摘要與每景點狀態 badge（同一天同名重複以 changes 佇列配對，第一筆新增、第二筆略過）、將刪除的舊版景點清單（候選池舊 AI 顯示「候選池・名稱」）、未標記來源景點 checkbox（勾選即重算不重查 Nominatim）；確認按鈕改「確認套用」（無變更或無 ready 景點時 disabled）；`handleAiApply` 套用 diff、成功 notice `已從 AI 行程匯入：新增 X、更新 Y、刪除 Z（略過 S 個）`，成功寫入才清草稿。
   - `src/check/route.ts`：`buildAiPreviewInfo` 接受 `AiImportOptions`，以套用 diff 後的最終 trip 模擬 C7／C8／當日交通，並以 changes 的新增／更新／不變 placeId 對應預覽 key。
   - 測試：`src/ui/aiItinerary.test.ts` 新增 11 tests（首匯標記與重匯不變、更新／刪除／新增與欄位摘要、整日移除與跨日移動、手動同名衝突略過、replaceUnmarked 預設保留與勾選取代、replaceUnmarked 相同內容補來源標記、舊版重複清理、新檔重複略過、手動 order 排序與無 ready 不刪、舊版候選池 AI 景點移除與手動候選池保留、source schema 驗證）。
   - `scripts/smoke.mjs`：AI 匯入流程按鈕與 notice 文字同步（確認套用／已從 AI 行程匯入：新增 1、更新 0、刪除 0）。
-  - 測試：29 files、367 tests passed；`tsc`、`build`、`smoke` 通過（詳見證據）。
+  - 測試：29 files、367 tests passed；`tsc`、`build`、`smoke` 通過；線上 `v0.2.0 #49`、`sw.js` BUILD_ID `0.2.0-49-05b8b76`（critic 審查後修正 Medium：重複同名預覽 badge 改佇列配對、舊版候選池 AI 景點重匯時一併移除並保留手動候選池景點；Low：replaceUnmarked 相同內容補來源標記摘要）。
 
 ## 下一步（使用者操作）
 
-1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `c90928e`（v0.2.0・版本序 41，Google Maps 分享短連結備援）；版本序隨每次提交自動 +1。
+1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `05b8b76`（v0.2.0・版本序 49，AI 行程重新匯入差異預覽與取代舊版）；版本序隨每次提交自動 +1。
 2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、PWA 更新提示、Google Maps 分享選單選 SchedMyTour 並成功匯入預覽（2026-12-18，v0.2.0 #41）、離線圖磚（v0.2.0 #42）、Chrome 選單「安裝並建立捷徑」已安裝狀態顯示可直接開啟（v0.2.0 #43）、Chrome 全新安裝提示（v0.2.0 #46）、ICS 匯出並匯入 LifeTempo 行事曆（2026-12-18，v0.2.0 #44）。
 3. 無其他手機手動項目；無 iPhone 裝置，iPhone Safari 未實測。
 4. 目前暫停實測：LifeTempo 測試事件（30 筆）與手機 Downloads 測試檔已清除；待使用者重新規劃香港行程資料後，再重新匯出 ICS／匯入 LifeTempo 實測。
@@ -289,10 +289,11 @@ M:\dev\projects\schedmytour
 
 ## 最新測試與部署證據（2026-12-18）
 
-- [證據] `npx vitest run`：29 files、356 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9＋批次標籤 8＋批次候選池 6 tests、`shareTarget.test.ts` 8 tests、`importPlaces.test.ts` 含短連結標題備援 5 tests）。
+- [證據] `npx vitest run`：29 files、367 tests passed（含 `tags.test.ts` 20 tests、`route.test.ts` 18 tests、`version.test.ts` 5 tests、`places.test.ts` 拖曳定位 9＋批次標籤 8＋批次候選池 6 tests、`shareTarget.test.ts` 8 tests、`importPlaces.test.ts` 含短連結標題備援 5 tests、`aiItinerary.test.ts` 含重新匯入差異／取代 11 tests）。
 - [證據] `npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（smoke 含 mock Nominatim/Overpass、版本標示、景點拖曳排序、AI 行程 MD 匯入與草稿流程、最近車站保存、Web Share Target、離線重載、PWA 更新提示、ICS/Markdown 下載）。
 - [證據] GitHub Actions：`76c1167` workflow `50218453864` success；該部署線上 `https://ykcnet.github.io/SchedMyTour/` 顯示 `v0.2.0 #30`、footer `commit 76c1167`（細節見下方驗證紀錄，較舊紀錄保留為歷史）。
-- [證據] 最新功能部署（2026-12-18）：`c90928e` `v0.2.0 #41`，`sw.js` BUILD_ID `0.2.0-41-c90928e`，GitHub Actions workflow 成功；Android 實機（adb＋CDP，已安裝 WebAPK）以 `registration.update()` 觸發更新提示→按「重新載入」切到 `v0.2.0 #41`，實際從 Google Maps 分享並匯入預覽 1 個景點（東京車站，依分享標題查 Nominatim 定位），unparsed 0。
+- [證據] 最新功能部署（2026-12-19）：`05b8b76` `v0.2.0 #49`，`sw.js` BUILD_ID `0.2.0-49-05b8b76`，GitHub Actions workflow 成功；`npx vitest run` 29 files／367 tests、`npx tsc --noEmit`、`npm run build`、`npm run smoke` 通過（critic 修正重複同名預覽與舊版候選池 AI 景點處理後重跑）。
+- [證據] 前次功能部署（2026-12-18）：`c90928e` `v0.2.0 #41`，`sw.js` BUILD_ID `0.2.0-41-c90928e`，GitHub Actions workflow 成功；Android 實機（adb＋CDP，已安裝 WebAPK）以 `registration.update()` 觸發更新提示→按「重新載入」切到 `v0.2.0 #41`，實際從 Google Maps 分享並匯入預覽 1 個景點（東京車站，依分享標題查 Nominatim 定位），unparsed 0。
 - [證據] Android 實機 ICS 匯出＋匯入 LifeTempo 行事曆（2026-12-18，adb＋uiautomator，SchedMyTour WebAPK `v0.2.0 #44` → LifeTempo Android `v1.1.17`）：SchedMyTour 步驟 8 下載 `香港五日遊.ics`（13,198 bytes；30 VEVENT、29 VALARM、29 個 `TRIGGER:-PT30M`；住宿全天事件無 VALARM）→ LifeTempo「匯入自己的行事曆 → 其他行事曆（ICS）」選檔 → 預覽「共 30 筆：新增 30 筆、更新 0 筆」→ 匯入完成 30 筆。月視圖顯示 2027-02-03 08:00「交通：桃園 → 香港（飛機）」、2027-02-04 09:17「景點：天星小輪 香港」等正確本地時間；事件編輯視窗顯示「輸入時間的時區：UTC」、開始 01:17／結束 01:47（顯示於 Asia/Taipei 為 09:17–09:47）。匯出 LifeTempo JSON 檢查：30 筆中 29 筆 timed 事件 `timezone:"UTC"` 且 `reminders:["提前 30 分鐘"]`（住宿全天事件無提醒，與原 ICS 一致）；範例 `景點：天星小輪 香港` date 2027-02-04 start 01:17 end 01:47 UTC、reminders 提前 30 分鐘。測試後已全數刪除匯入的 30 筆事件；匯出 LifeTempo 備份複驗剩餘 312 筆事件、匯入前綴（交通／住宿／景點）0 筆，原有「香港之旅」全天事件（2027-02-03～02-08）保留；手機 Downloads 內測試用 ICS／備份 JSON 已清除。
 - [證據] Android 實機 Chrome 全新安裝提示（2026-12-18，adb＋uiautomator，SchedMyTour WebAPK `v0.2.0 #46`）：先於 WebAPK 匯出 JSON 備份 `schedmytour-backup-20261218-2236.json`（1 個行程、27 個景點）→ `adb uninstall` 舊 WebAPK（`a016059a4798246c5_v2`）→ Chrome 開 `https://ykcnet.github.io/SchedMyTour/` → 右上選單「自訂及管理 Google Chrome」→「安裝並建立捷徑」→ 面板顯示「安裝」與「建立捷徑」（不再顯示「已安裝這個應用程式」）→ 點「安裝」→ Android 對話框「安裝應用程式／SchedMyTour／ykcnet.github.io」→ 點安裝 → 新 WebAPK `org.chromium.webapk.a7c2575a8ea9eef3f_v2` 安裝成功；從新 WebAPK 開啟顯示 `v0.2.0 #46`、香港五日遊仍在且步驟 5 顯示 27 個景點（Chrome 站點資料未因解除安裝清除）；備份檔留存手機 Downloads。
 - [證據] Android 實機 Chrome 安裝選單（2026-12-18，adb＋uiautomator／截圖，`v0.2.0 #43`）：Chrome 開啟 `https://ykcnet.github.io/SchedMyTour/`，右上選單「自訂及管理 Google Chrome」→「安裝並建立捷徑」→ 底部面板顯示「已安裝這個應用程式／點選應用程式即可直接開啟」（另列「建立捷徑」選項）；點第一列後直接開啟 SchedMyTour WebAPK（頁面顯示 `v0.2.0 #43`）。因 WebAPK 已安裝，未解除安裝重測全新安裝提示，以免清除 App 資料。
