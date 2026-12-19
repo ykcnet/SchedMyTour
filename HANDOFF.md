@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：捷運（地鐵）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析已上線（`c7d0193`，v0.2.0・版本序 57）；前次：每日活動時數上限留空＝不設限（`d6b02f5`，版本序 55）、尾段回程日納入排程＋首末日 C9 抵達／出發衝突檢查＋AI 日期標題變體解析（`8b6722b`，版本序 53）、PWA 圖示改紅色地圖釘並收窄寬度（`5421ab8`，版本序 51）、AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
+> 最新功能：景點「最早抵達時間」與 AI 行程「最快 11:30 以後抵達」解析（C9／C6／行程估算不會早於此時間）已上線（`8fc42cf`，v0.2.0・版本序 59）；前次：捷運（地鐵）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析（`c7d0193`，版本序 57）、每日活動時數上限留空＝不設限（`d6b02f5`，版本序 55）、尾段回程日納入排程＋首末日 C9 抵達／出發衝突檢查＋AI 日期標題變體解析（`8b6722b`，版本序 53）、PWA 圖示改紅色地圖釘並收窄寬度（`5421ab8`，版本序 51）、AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
 
 ## 目前狀態
 
@@ -263,7 +263,7 @@
   - 文件：`SchedMyTour-spec-Gemini.md`（交通方式清單、景點座標搜尋、AI 交通時間規則、重匯交通時間處理）、`README.md` 同步。
   - 線上部署：`https://ykcnet.github.io/SchedMyTour/`，`sw.js` BUILD_ID `0.2.0-57-c7d0193`（GitHub Actions 部署成功）。
 
-- [已做] **AI 行程最早抵達時間（景點 `earliestArrivalTime`）與 C9／C6／行程估算採用（2026-12-20，未 commit／部署）**：
+- [已做] **AI 行程最早抵達時間（景點 `earliestArrivalTime`）與 C9／C6／行程估算採用（2026-12-20，已部署 `8fc42cf`／版本序 59）**：
   - 背景：修正後的香港 AI md 把「10:10 抵港，通關寄行李後最快 11:30 以後抵達蓮香樓」寫在備註文字，但行程估算仍從 `dayStartTime` 09:00＋步行 8 分得 09:08，C9 仍重複「早於 10:10 抵達」錯誤。
   - `src/model/types.ts`／validate.ts：`Place.earliestArrivalTime?: LocalTime | null`（optional，schema 驗 `HH:mm` 或 null）；`src/ui/places.ts`／`app.ts` 景點表單加「最早抵達時間（選填）」`type=time` 欄位，`PlaceFormInput.earliestArrivalTime` 空字串存 null、非空驗 HH:mm。
   - `src/check/dayTiming.ts` `estimateDayArrivals` 與 `src/ui/itinerary.ts` `buildItineraryDays`：加完進入該景點交通後，若預估時間早於 `earliestArrivalTime` 即夾到該時刻，後續景點往後推；C6、C9、步驟 8、Markdown／ICS 一致採用。
@@ -273,6 +273,7 @@
   - critic 審查後修正：`earliestArrivalFromText` 改逐一 regex 掃描，先遇到非法時間（25:00）仍會找後方合法值；regex 3 加負向後視排除「預估／估計／預計抵達：HH:mm」；子項目最早抵達統一由備註階段解析，不再搶在交通解析前；文件改述「括號 meta 優先於子項目與備註文字；同階段先出現者優先」。
   - 文件：`SchedMyTour-spec-Gemini.md`、`README.md`、`docs/ai-itinerary-prompt.md` 同步。
   - 使用者現有行程：修正檔已匯入的景點不會自動長出欄位，需重新匯入同一份 v4 md 並在預覽按確認套用（或到景點編輯把蓮香樓最早抵達時間設 11:30）。
+  - 線上部署：`https://ykcnet.github.io/SchedMyTour/`，`sw.js` BUILD_ID `0.2.0-59-8fc42cf`（GitHub Actions 部署成功）。
 
 ## 下一步（使用者操作）
 
