@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：恢復每日活動時數上限「留空＝不設限」已上線（`d6b02f5`，v0.2.0・版本序 55）；前次：尾段回程日納入排程＋首末日 C9 抵達／出發衝突檢查＋AI 日期標題變體解析（`8b6722b`，版本序 53）、PWA 圖示改紅色地圖釘並收窄寬度（`5421ab8`，版本序 51）、AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
+> 最新功能：捷運（地鐵）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析已上線（`c7d0193`，v0.2.0・版本序 57）；前次：每日活動時數上限留空＝不設限（`d6b02f5`，版本序 55）、尾段回程日納入排程＋首末日 C9 抵達／出發衝突檢查＋AI 日期標題變體解析（`8b6722b`，版本序 53）、PWA 圖示改紅色地圖釘並收窄寬度（`5421ab8`，版本序 51）、AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
 
 ## 目前狀態
 
@@ -252,7 +252,7 @@
   - `src/ui/skeleton.ts`／`src/ui/app.ts`：`SkeletonInput.dailyMaxMinutes` 改 `number | null`；步驟 2 欄位改「每日活動時數上限（小時，留空＝不設限）」，移除 `required`、加 `placeholder="不設限"`、`null` 顯示空白；送出時空白存 `null`，有值須有限正數且換算分鐘 >0。
   - 測試：`validate.test.ts`（null／缺省合法、0／負數無效）、`engine.test.ts`（C4 null／undefined 不產生 C4）、`skeleton.test.ts`（清為 null 可保存並通過驗證）；29 files、384 tests passed；`tsc`、`build`、`smoke` 通過。Android 實機（WebAPK `v0.2.0 #55`）步驟 2 欄位驗證：`dailyMaxHours` 顯示目前值 `12`、`placeholder="不設限"`、`required=false`、標籤「每日活動時數上限（小時，留空＝不設限）」。
 
-- [已做] **地鐵（捷運）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析（2026-12-19，未 commit／部署）**：
+- [已做] **地鐵（捷運）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析（2026-12-19，已部署 `c7d0193`／版本序 57）**：
   - 地鐵選項：`src/model/types.ts` `TransferMode`／`DayTripMode` 加 `'metro'`；`src/model/validate.ts` 清單與錯誤訊息（含 `metro`）；`src/ui/dayTrip.ts` `DAYTRIP_MODES`／`DAYTRIP_MODE_LABELS`、`src/ui/app.ts` 城市間交通模式選項與當日往返選單；`src/export/ics.ts`／`markdown.ts` 標籤「地鐵（捷運）」。
   - 景點座標搜尋：`src/ui/coordinateSearch.ts` 新增 `applyPlaceSearchPick`（座標一律更新、名稱僅原空白時帶入）；`src/ui/app.ts` `renderPlaceForm` 加入「用 OSM 搜尋景點帶入名稱與座標」搜尋框，`onPick` 只更新 name／lat／lng input，不重建表單也不覆蓋其他欄位。
   - AI 交通時間：`src/ui/aiItinerary.ts` `AiPlacePlan` 新增 optional `travelMinutes`／`fromAnchorMinutes`／`toAnchorMinutes`；括號 meta 與子項目支援「交通 N 分」「交通時間：N 分鐘」「車程／步行／捷運／地鐵／巴士／公車／開車／的士 N 分」（可加「約」、全半形冒號）、「從酒店／住宿／住處／飯店／旅館／民宿／當日往返中心 …約 N 分鐘」「回程 N 分」「返回住宿 N 分」「回酒店 …約 N 分鐘」；第二階段掃描備註（可帶「交通：」前綴）保守解析「從酒店步行約 8 分鐘」「從<前一個景點或去城市後綴主名>步行約 8 分鐘」，不解析站口步行、登頂步行、無時間文字；0 與小數有效，負數／非數字不解析。
@@ -261,6 +261,7 @@
   - 測試：`aiItinerary.test.ts`（括號／子項目／備註自然語言、0／小數／前綴／非法值、實際香港 md 片段、首匯寫入與重匯不變、只改交通列更新、未提供保留、重排清除失效值、replaceUnmarked 配對重排清除）、`coordinateSearch.test.ts`、`dayTrip.test.ts`、`validate.test.ts`（含 Transfer／DayTrip metro 與未知模式）、`ics.test.ts`、`markdown.test.ts`；29 files、396 tests passed；`tsc`、`build`、`smoke` 通過。
   - critic 審查後修正：replaceUnmarked 配對到的舊景點重排／刪除時也清除失效交通值（以套用後 `source` 判斷）；AI 預覽當日首個 AI 景點前有手動景點時，generic 交通時間標註「未套用：前有手動景點」；移除 `affectedDates` 死碼；補 DayTrip `metro` schema 驗證測試。
   - 文件：`SchedMyTour-spec-Gemini.md`（交通方式清單、景點座標搜尋、AI 交通時間規則、重匯交通時間處理）、`README.md` 同步。
+  - 線上部署：`https://ykcnet.github.io/SchedMyTour/`，`sw.js` BUILD_ID `0.2.0-57-c7d0193`（GitHub Actions 部署成功）。
 
 ## 下一步（使用者操作）
 
