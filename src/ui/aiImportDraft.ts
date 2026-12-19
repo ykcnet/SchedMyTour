@@ -29,6 +29,8 @@ export interface AiImportState {
   results: Record<string, AiGeoResult>;
   progress: { done: number; total: number };
   error: string | null;
+  /** 是否把「未標記來源且已分配」的既有景點視為舊版 AI 匯入一併取代（預覽 checkbox，不持久化） */
+  replaceUnmarked: boolean;
 }
 
 export const AI_IMPORT_DRAFT_KEY = 'schedmytour:ai-import-draft:v1';
@@ -209,7 +211,7 @@ export function isPreviewDraft(draft: AiImportDraft): boolean {
  */
 export function restoreAiImport(trip: Trip, draft: AiImportDraft): AiImportState {
   if (draft.parsed === null) {
-    return { phase: 'input', parsed: null, planned: null, results: {}, progress: { done: 0, total: 0 }, error: null };
+    return { phase: 'input', parsed: null, planned: null, results: {}, progress: { done: 0, total: 0 }, error: null, replaceUnmarked: false };
   }
   return {
     phase: 'preview',
@@ -218,6 +220,7 @@ export function restoreAiImport(trip: Trip, draft: AiImportDraft): AiImportState
     results: draft.results,
     progress: { done: 0, total: 0 },
     error: null,
+    replaceUnmarked: false,
   };
 }
 

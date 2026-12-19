@@ -313,7 +313,7 @@ try {
     '## 2026-04-03（五）東京\n1. 淺草寺（停留 90 分，必去）\n  - 備註：AI 匯入測試',
   );
   await page.getByRole('button', { name: '解析並查詢座標' }).click();
-  await page.waitForSelector('.ai-import-panel button:has-text("確認匯入 1 個景點")', { timeout: 15000 });
+  await page.waitForSelector('.ai-import-panel button:has-text("確認套用")', { timeout: 15000 });
 
   log('步驟 5：切到其他步驟再回步驟 5，驗證 AI 匯入草稿卡片');
   await navTo('檢查');
@@ -321,10 +321,10 @@ try {
   await navTo('景點');
   await page.waitForSelector('.ai-draft-card');
   await page.locator('.ai-draft-card').getByRole('button', { name: '繼續預覽' }).click();
-  await page.waitForSelector('.ai-import-panel button:has-text("確認匯入 1 個景點")', { timeout: 5000 });
+  await page.waitForSelector('.ai-import-panel button:has-text("確認套用")', { timeout: 5000 });
 
-  await page.getByRole('button', { name: '確認匯入 1 個景點' }).click();
-  await page.waitForSelector('.banner-ok:has-text("已從 AI 行程匯入 1 個景點")');
+  await page.getByRole('button', { name: '確認套用' }).click();
+  await page.waitForSelector('.banner-ok:has-text("已從 AI 行程匯入：新增 1、更新 0、刪除 0")');
   const draftLeftover = await page.evaluate(() => localStorage.getItem('schedmytour:ai-import-draft:v1'));
   if (draftLeftover !== null && draftLeftover !== '{}') {
     throw new Error(`匯入後草稿未清除：${draftLeftover}`);

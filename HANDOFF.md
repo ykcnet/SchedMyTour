@@ -222,6 +222,15 @@
   - `src/ui/shareTarget.test.ts` 新增 4 tests、`src/ui/importPlaces.test.ts` 新增 5 tests（fallback 成功／查無／丟錯／成功展開不呼叫／無標題不呼叫／標題清理）。
   - 測試：29 files、356 tests passed；`tsc`、`build` 通過；Android 實機複驗：WebAPK 更新至 `v0.2.0 #41` 後，Google Maps 分享「東京車站」→ 系統分享選單點 SchedMyTour → 「收到分享的內容」卡片 → 匯入到「香港五日遊」→ 步驟 5 預覽「可匯入 1 個景點」：東京車站（35.6810035, 139.7658621）－依分享標題定位：東京車站大飯店…，unparsed 0；已按取消未寫入，重新載入後香港五日遊仍在、分享卡片已清除。
 
+- [已做] **AI 行程重新匯入差異預覽與取代舊版（2026-12-19，未 commit／部署）**：
+  - `src/model/types.ts`／`validate.ts`：`Place` 新增 optional `source?: 'ai-import'`，schema 只接受 `'ai-import'` 或缺省；其他流程建立的景點不帶此欄位。
+  - `src/ui/aiItinerary.ts`：`applyAiItineraryImport` 改為差異引擎（回傳 `{ trip, added, updated, deleted, unchanged, skipped, changes }`）：舊版基準為 trip 內所有 `source === 'ai-import'`（跨所有段，含新版已移除日期、以及被移回候選池者；`replaceUnmarked` 時納入未標記且已分配的既有景點），以「assignedDate＋trim 後名稱」配對新檔 ready 景點，分類新增／更新（含欄位變更摘要）／不變／刪除／略過；更新沿用原 Place id 並保留非 AI 欄位；同 key 的重複舊景點只沿用第一筆、其餘刪除；新檔同日同名重複略過；同日同名手動景點衝突時略過新檔景點；受影響日期重排為手動景點依原 order 在前、新檔 AI 景點依新檔順序在後且 order 連號；新檔完全沒有 ready 景點時不刪除舊版；`unmarkedAssignedPlaces` 提供 legacy 數量。`replaceUnmarked` 配對到內容完全相同的未標記景點時補上 `source: 'ai-import'` 並列 updated（摘要「補上 AI 來源標記」）；舊版候選池 AI 景點刪除變化以 `date: ''` 表示。
+  - `src/ui/aiImportDraft.ts`／`app.ts`：`AiImportState` 加 `replaceUnmarked: boolean`（所有建立／restore 初始化 false）；預覽顯示「新增／更新（含變更摘要）／刪除／不變」摘要與每景點狀態 badge（同一天同名重複以 changes 佇列配對，第一筆新增、第二筆略過）、將刪除的舊版景點清單（候選池舊 AI 顯示「候選池・名稱」）、未標記來源景點 checkbox（勾選即重算不重查 Nominatim）；確認按鈕改「確認套用」（無變更或無 ready 景點時 disabled）；`handleAiApply` 套用 diff、成功 notice `已從 AI 行程匯入：新增 X、更新 Y、刪除 Z（略過 S 個）`，成功寫入才清草稿。
+  - `src/check/route.ts`：`buildAiPreviewInfo` 接受 `AiImportOptions`，以套用 diff 後的最終 trip 模擬 C7／C8／當日交通，並以 changes 的新增／更新／不變 placeId 對應預覽 key。
+  - 測試：`src/ui/aiItinerary.test.ts` 新增 11 tests（首匯標記與重匯不變、更新／刪除／新增與欄位摘要、整日移除與跨日移動、手動同名衝突略過、replaceUnmarked 預設保留與勾選取代、replaceUnmarked 相同內容補來源標記、舊版重複清理、新檔重複略過、手動 order 排序與無 ready 不刪、舊版候選池 AI 景點移除與手動候選池保留、source schema 驗證）。
+  - `scripts/smoke.mjs`：AI 匯入流程按鈕與 notice 文字同步（確認套用／已從 AI 行程匯入：新增 1、更新 0、刪除 0）。
+  - 測試：29 files、367 tests passed；`tsc`、`build`、`smoke` 通過（詳見證據）。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `c90928e`（v0.2.0・版本序 41，Google Maps 分享短連結備援）；版本序隨每次提交自動 +1。

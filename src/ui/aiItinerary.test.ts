@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { validateExportFile } from '../model/validate';
+import { createPlace } from '../model/factories';
 import { buildExportFile } from '../storage/export';
 import { makeTrip } from '../test/fixtures';
 import {
   applyAiItineraryImport,
   parseAiItineraryMarkdown,
   planAiDays,
+  unmarkedAssignedPlaces,
   type ResolvedAiDay,
+  type ResolvedAiPlace,
 } from './aiItinerary';
 
 const SAMPLE = `# 東京五日 AI 行程
@@ -155,7 +158,7 @@ describe('AI 行程對應段與匯入', () => {
     const { trip: updated, added, skipped } = applyAiItineraryImport(
       trip,
       resolved,
-      new Date('2026-05-01T00:00:00Z'),
+      { now: new Date('2026-05-01T00:00:00Z') },
     );
     expect(added).toBe(2);
     expect(skipped).toBe(2);
@@ -188,5 +191,389 @@ describe('AI 行程對應段與匯入', () => {
     expect(trip.segments[0]!.places).toHaveLength(2);
     const validation = validateExportFile(buildExportFile([updated]));
     expect(validation.ok, validation.ok ? '' : validation.errors.join('\n')).toBe(true);
+  });
+});
+
+function resolvedDays(
+  trip: ReturnType<typeof makeTrip>,
+  entries: Array<{ date: string; places: Array<Partial<ResolvedAiPlace> & { name: string }> }>,
+): ResolvedAiDay[] {
+  return entries.map(({ date, places }) => {
+    const seg = trip.segments.find((s) => date >= s.startDate && date < s.endDate);
+    const normalized = places.map((p) => ({
+      name: p.name,
+      stayMinutes: p.stayMinutes ?? null,
+      mustVisit: p.mustVisit ?? false,
+      ticketPrice: p.ticketPrice ?? null,
+      notes: p.notes ?? '',
+    }));
+    return {
+      date,
+      title: '',
+      segmentId: seg?.id ?? null,
+      segmentName: seg?.destinationName ?? null,
+      places: normalized,
+      resolvedPlaces: places.map((p, i) => ({
+        ...normalized[i]!,
+        coord: p.coord ?? { lat: 35.7148, lng: 139.7967 },
+        status: p.status ?? 'ready',
+        tags: p.tags ?? [],
+      })),
+    };
+  });
+}
+
+describe('AI 行程重新匯入差異與取代舊版', () => {
+  it('首次匯入標記 source="ai-import"；重匯相同新檔為不變且不重複、不改 updatedAt', () => {
+    const trip = makeTrip();
+    const days = resolvedDays(trip, [
+      { date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 90, mustVisit: true, notes: '早' }] },
+    ]);
+    const first = applyAiItineraryImport(trip, days, { now: new Date('2026-05-01T00:00:00Z') });
+    expect(first.added).toBe(1);
+    expect(first.updated).toBe(0);
+    expect(first.deleted).toBe(0);
+    const sensoji = first.trip.segments[0]!.places.find((p) => p.name === '淺草寺')!;
+    expect(sensoji.source).toBe('ai-import');
+    expect(first.trip.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(validateExportFile(buildExportFile([first.trip])).ok).toBe(true);
+
+    const second = applyAiItineraryImport(first.trip, days, { now: new Date('2026-06-01T00:00:00Z') });
+    expect(second.added).toBe(0);
+    expect(second.updated).toBe(0);
+    expect(second.deleted).toBe(0);
+    expect(second.unchanged).toBe(1);
+    expect(second.changes.map((c) => c.kind)).toEqual(['unchanged']);
+    expect(second.trip.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(second.trip.segments[0]!.places.filter((p) => p.name === '淺草寺')).toHaveLength(1);
+  });
+
+  it('重匯新版：更新欄位摘要、刪除舊版不再存在景點、新增新景點，保留手動景點與順序', () => {
+    const trip = makeTrip();
+    const first = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [
+        {
+          date: '2026-04-01',
+          places: [
+            { name: '淺草寺', stayMinutes: 90 },
+            { name: '東京晴空塔', stayMinutes: 60 },
+          ],
+        },
+      ]),
+      { now: new Date('2026-05-01T00:00:00Z') },
+    );
+    const oldSensoji = first.trip.segments[0]!.places.find((p) => p.name === '淺草寺')!;
+    expect(oldSensoji.source).toBe('ai-import');
+
+    const second = applyAiItineraryImport(
+      first.trip,
+      resolvedDays(first.trip, [
+        {
+          date: '2026-04-01',
+          places: [
+            { name: '淺草寺', stayMinutes: 120, mustVisit: true, notes: '新備註', tags: ['寺廟'] },
+            { name: '上野公園', stayMinutes: 60 },
+          ],
+        },
+      ]),
+      { now: new Date('2026-06-01T00:00:00Z') },
+    );
+    expect(second.added).toBe(1);
+    expect(second.updated).toBe(1);
+    expect(second.deleted).toBe(1);
+    expect(second.unchanged).toBe(0);
+    const upd = second.changes.find((c) => c.kind === 'updated')!;
+    expect(upd.name).toBe('淺草寺');
+    expect(upd.summary).toEqual(expect.arrayContaining(['停留 90→120 分', '必去 否→是', '備註變更']));
+    expect(upd.placeId).toBe(oldSensoji.id);
+
+    const day1 = second.trip.segments[0]!.places
+      .filter((p) => p.assignedDate === '2026-04-01')
+      .sort((a, b) => a.order! - b.order!);
+    expect(day1.map((p) => [p.name, p.order])).toEqual([
+      ['東京站', 1],
+      ['銀座', 2],
+      ['淺草寺', 3],
+      ['上野公園', 4],
+    ]);
+    const updatedSensoji = day1.find((p) => p.name === '淺草寺')!;
+    expect(updatedSensoji.id).toBe(oldSensoji.id);
+    expect(updatedSensoji.source).toBe('ai-import');
+    expect(updatedSensoji.stayMinutes).toBe(120);
+    expect(updatedSensoji.mustVisit).toBe(true);
+    expect(updatedSensoji.notes).toBe('新備註');
+    expect(updatedSensoji.tags).toEqual(['寺廟']);
+    expect(day1.some((p) => p.name === '東京晴空塔')).toBe(false);
+    expect(second.trip.segments[0]!.places.some((p) => p.name === '東京站' || p.name === '銀座')).toBe(true);
+    expect(second.trip.updatedAt).toBe('2026-06-01T00:00:00.000Z');
+
+    // 原 trip 未被改動
+    expect(first.trip.segments[0]!.places.some((p) => p.name === '東京晴空塔')).toBe(true);
+  });
+
+  it('舊版整日移除或景點跨日移動：刪除舊日期景點並在新日期新增', () => {
+    const trip = makeTrip();
+    const first = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [
+        { date: '2026-04-01', places: [{ name: '淺草寺' }] },
+        { date: '2026-04-02', places: [{ name: '上野公園' }] },
+      ]),
+    );
+    const second = applyAiItineraryImport(
+      first.trip,
+      resolvedDays(first.trip, [{ date: '2026-04-03', places: [{ name: '淺草寺' }] }]),
+    );
+    expect(second.added).toBe(1);
+    expect(second.updated).toBe(0);
+    expect(second.deleted).toBe(2);
+    const deleted = second.changes.filter((c) => c.kind === 'deleted').map((c) => [c.date, c.name]);
+    expect(deleted).toEqual([
+      ['2026-04-01', '淺草寺'],
+      ['2026-04-02', '上野公園'],
+    ]);
+    const aiPlaces = second.trip.segments.flatMap((s) => s.places).filter((p) => p.source === 'ai-import');
+    expect(aiPlaces.map((p) => [p.assignedDate, p.name, p.order])).toEqual([['2026-04-03', '淺草寺', 1]]);
+  });
+
+  it('同日同名的手動景點存在時略過新檔景點，不重複也不刪手動景點', () => {
+    const trip = makeTrip();
+    const result = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [{ date: '2026-04-01', places: [{ name: '東京站', stayMinutes: 30 }] }]),
+      { now: new Date('2026-06-01T00:00:00Z') },
+    );
+    expect(result.added).toBe(0);
+    expect(result.updated).toBe(0);
+    expect(result.deleted).toBe(0);
+    expect(result.skipped).toBe(1);
+    expect(result.changes).toEqual([
+      {
+        kind: 'skipped',
+        date: '2026-04-01',
+        name: '東京站',
+        summary: [],
+        reason: '同日已有同名手動景點，略過以免重複',
+      },
+    ]);
+    expect(result.trip.updatedAt).toBe(trip.updatedAt);
+    const day1 = result.trip.segments[0]!.places.filter((p) => p.assignedDate === '2026-04-01');
+    expect(day1.find((p) => p.name === '東京站')!.stayMinutes).toBe(120);
+    expect(day1).toHaveLength(2);
+  });
+
+  it('replaceUnmarked：未勾選保留既有未標記景點；勾選後視為舊版取代、保留候選池未分配景點', () => {
+    const trip = makeTrip();
+    const seg1 = trip.segments[0]!;
+    const pool = createPlace({
+      segmentId: seg1.id,
+      name: '候選池景點',
+      coord: { lat: 35.7, lng: 139.7 },
+      assignedDate: null,
+      order: null,
+    });
+    seg1.places.push(pool);
+    expect(unmarkedAssignedPlaces(trip).map((p) => p.name)).toEqual(['東京站', '銀座', '京都塔']);
+
+    const days = resolvedDays(trip, [
+      { date: '2026-04-01', places: [{ name: '淺草寺' }] },
+      { date: '2026-04-02', places: [{ name: '上野公園' }] },
+    ]);
+
+    const keep = applyAiItineraryImport(trip, days);
+    expect(keep.added).toBe(2);
+    expect(keep.deleted).toBe(0);
+    expect(keep.trip.segments[0]!.places.filter((p) => p.source === undefined).map((p) => p.name)).toEqual([
+      '東京站',
+      '銀座',
+      '候選池景點',
+    ]);
+    expect(keep.trip.segments[1]!.places.some((p) => p.name === '京都塔')).toBe(true);
+
+    const replace = applyAiItineraryImport(trip, days, { replaceUnmarked: true });
+    expect(replace.added).toBe(2);
+    expect(replace.deleted).toBe(3);
+    expect(replace.changes.filter((c) => c.kind === 'deleted').map((c) => [c.date, c.name])).toEqual([
+      ['2026-04-01', '東京站'],
+      ['2026-04-01', '銀座'],
+      ['2026-04-04', '京都塔'],
+    ]);
+    const seg1Names = replace.trip.segments[0]!.places.map((p) => p.name);
+    expect(seg1Names).toContain('候選池景點');
+    expect(seg1Names).not.toContain('東京站');
+    expect(seg1Names).not.toContain('銀座');
+    expect(replace.trip.segments[1]!.places).toHaveLength(0);
+    const day1 = replace.trip.segments[0]!.places.find((p) => p.name === '淺草寺')!;
+    expect(day1).toMatchObject({ assignedDate: '2026-04-01', order: 1, source: 'ai-import' });
+    expect(replace.trip.segments[0]!.places.find((p) => p.name === '候選池景點')!.source).toBeUndefined();
+  });
+
+  it('replaceUnmarked 配對到完全相同內容的未標記景點：補上 source 標記、不重複建立', () => {
+    const trip = makeTrip();
+    const oldId = trip.segments[0]!.places.find((p) => p.name === '東京站')!.id;
+    const result = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [
+        {
+          date: '2026-04-01',
+          places: [
+            {
+              name: '東京站',
+              stayMinutes: 120,
+              coord: { lat: 35.6812, lng: 139.7671 },
+            },
+          ],
+        },
+      ]),
+      { replaceUnmarked: true, now: new Date('2026-06-01T00:00:00Z') },
+    );
+    expect(result.added).toBe(0);
+    expect(result.updated).toBe(1);
+    expect(result.deleted).toBe(2);
+    expect(result.unchanged).toBe(0);
+    expect(result.changes.find((c) => c.kind === 'updated')).toMatchObject({
+      name: '東京站',
+      summary: ['補上 AI 來源標記'],
+    });
+    expect(result.changes.filter((c) => c.kind === 'deleted').map((c) => c.name)).toEqual(['銀座', '京都塔']);
+    const stations = result.trip.segments[0]!.places.filter((p) => p.name === '東京站');
+    expect(stations).toHaveLength(1);
+    expect(stations[0]!.id).toBe(oldId);
+    expect(stations[0]!.source).toBe('ai-import');
+    expect(result.trip.updatedAt).toBe('2026-06-01T00:00:00.000Z');
+  });
+
+  it('舊版重複景點清理：同日期同名的兩筆舊 AI 景點只留一筆，其餘刪除', () => {
+    const trip = makeTrip();
+    const first = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [{ date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 90 }] }]),
+    );
+    const withDuplicate = structuredClone(first.trip);
+    const original = withDuplicate.segments[0]!.places.find((p) => p.name === '淺草寺')!;
+    withDuplicate.segments[0]!.places.push({
+      ...structuredClone(original),
+      id: crypto.randomUUID(),
+      order: (original.order ?? 1) + 1,
+    });
+    expect(withDuplicate.segments[0]!.places.filter((p) => p.name === '淺草寺')).toHaveLength(2);
+
+    const second = applyAiItineraryImport(
+      withDuplicate,
+      resolvedDays(withDuplicate, [{ date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 90 }] }]),
+    );
+    expect(second.added).toBe(0);
+    expect(second.updated).toBe(0);
+    expect(second.unchanged).toBe(1);
+    expect(second.deleted).toBe(1);
+    const remaining = second.trip.segments[0]!.places.filter((p) => p.name === '淺草寺');
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]!.id).toBe(original.id);
+    expect(remaining[0]!.order).toBe(1);
+  });
+
+  it('新檔同一天同名重複景點只建立一筆，另一筆略過', () => {
+    const trip = makeTrip();
+    const result = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [
+        { date: '2026-04-03', places: [{ name: '淺草寺' }, { name: '淺草寺' }] },
+      ]),
+    );
+    expect(result.added).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(result.changes.map((c) => c.kind)).toEqual(['added', 'skipped']);
+    expect(result.trip.segments[0]!.places.filter((p) => p.name === '淺草寺')).toHaveLength(1);
+  });
+
+  it('手動景點順序重建依原 order 而非陣列順序；無 ready 新景點時不刪除舊版', () => {
+    const trip = makeTrip();
+    const seg1 = trip.segments[0]!;
+    const [tokyo, ginza] = seg1.places;
+    seg1.places = [ginza!, tokyo!]; // 陣列順序反轉，但 order 仍為東京站 1、銀座 2
+    const added = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [{ date: '2026-04-01', places: [{ name: '淺草寺' }] }]),
+    );
+    const day1 = added.trip.segments[0]!.places
+      .filter((p) => p.assignedDate === '2026-04-01')
+      .sort((a, b) => a.order! - b.order!);
+    expect(day1.map((p) => [p.name, p.order])).toEqual([
+      ['東京站', 1],
+      ['銀座', 2],
+      ['淺草寺', 3],
+    ]);
+
+    const noReady = applyAiItineraryImport(
+      added.trip,
+      resolvedDays(added.trip, [
+        { date: '2026-04-01', places: [{ name: '淺草寺', status: 'no-coord', coord: null }] },
+      ]),
+      { now: new Date('2026-07-01T00:00:00Z') },
+    );
+    expect(noReady.added).toBe(0);
+    expect(noReady.updated).toBe(0);
+    expect(noReady.deleted).toBe(0);
+    expect(noReady.skipped).toBe(1);
+    expect(noReady.changes).toEqual([]);
+    expect(noReady.trip.segments[0]!.places.some((p) => p.name === '淺草寺')).toBe(true);
+    expect(noReady.trip.updatedAt).toBe(added.trip.updatedAt);
+  });
+
+  it('舊版 source="ai-import" 被移回候選池仍會在新版重匯時移除；未標記手動候選池景點保留', () => {
+    const trip = makeTrip();
+    const first = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [
+        { date: '2026-04-03', places: [{ name: '淺草寺' }, { name: '上野公園' }] },
+      ]),
+    );
+    const moved = structuredClone(first.trip);
+    const seg = moved.segments[0]!;
+    const ueno = seg.places.find((p) => p.name === '上野公園')!;
+    ueno.assignedDate = null;
+    ueno.order = null;
+    const manualPool = createPlace({
+      segmentId: seg.id,
+      name: '手動候選',
+      coord: { lat: 35.7, lng: 139.7 },
+      assignedDate: null,
+      order: null,
+    });
+    seg.places.push(manualPool);
+
+    const second = applyAiItineraryImport(
+      moved,
+      resolvedDays(moved, [{ date: '2026-04-03', places: [{ name: '淺草寺' }] }]),
+    );
+    expect(second.added).toBe(0);
+    expect(second.updated).toBe(0);
+    expect(second.deleted).toBe(1);
+    expect(second.unchanged).toBe(1);
+    expect(second.changes.find((c) => c.kind === 'deleted')).toMatchObject({
+      date: '',
+      name: '上野公園',
+    });
+    expect(second.trip.segments[0]!.places.some((p) => p.name === '上野公園')).toBe(false);
+    expect(
+      second.trip.segments[0]!.places.some((p) => p.name === '手動候選' && p.source === undefined),
+    ).toBe(true);
+    expect(second.trip.segments[0]!.places.filter((p) => p.name === '淺草寺')).toHaveLength(1);
+  });
+
+  it('source 只接受 "ai-import" 或缺省，非法值會被 schema 驗證擋下', () => {
+    const trip = makeTrip();
+    const updated = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [{ date: '2026-04-03', places: [{ name: '淺草寺' }] }]),
+    ).trip;
+    expect(validateExportFile(buildExportFile([updated])).ok).toBe(true);
+    const invalid = structuredClone(updated);
+    const place = invalid.segments[0]!.places.find((p) => p.source === 'ai-import')!;
+    (place as { source?: string }).source = 'manual';
+    const validation = validateExportFile(buildExportFile([invalid]));
+    expect(validation.ok).toBe(false);
+    if (!validation.ok) expect(validation.errors.join('\n')).toContain('source');
   });
 });

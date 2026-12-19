@@ -64,6 +64,8 @@ import {
   applyAiItineraryImport,
   parseAiItineraryMarkdown,
   planAiDays,
+  unmarkedAssignedPlaces,
+  type AiImportChange,
   type ResolvedAiDay,
 } from './aiItinerary';
 import {
@@ -2294,6 +2296,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       results: {},
       progress: { done: 0, total: 0 },
       error: null,
+      replaceUnmarked: false,
     };
     clearMessages();
     render();
@@ -2339,6 +2342,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       results: {},
       progress: { done: 0, total },
       error: null,
+      replaceUnmarked: false,
     };
     render();
 
@@ -2375,6 +2379,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           results: { ...results },
           progress: { done: i + 1, total },
           error: null,
+          replaceUnmarked: false,
         };
         render();
       }
@@ -2387,6 +2392,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         results: { ...results },
         progress: { done: total, total },
         error: null,
+        replaceUnmarked: false,
       };
       render();
     })();
@@ -2414,9 +2420,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const trip = currentTrip();
     if (!ai || ai.phase !== 'preview' || !ai.planned || !trip) return;
     const resolvedDays = buildResolvedDays(ai);
-    const { trip: updated, added, skipped } = applyAiItineraryImport(trip, resolvedDays);
-    if (added === 0) {
-      state.aiImport = { ...ai, error: '沒有可匯入的景點（日期不在任何段內或查無座標）' };
+    const result = applyAiItineraryImport(trip, resolvedDays, { replaceUnmarked: ai.replaceUnmarked });
+    const { trip: updated, added, updated: updatedCount, deleted, skipped } = result;
+    if (added === 0 && updatedCount === 0 && deleted === 0) {
+      state.aiImport = {
+        ...ai,
+        error: '沒有變更：新檔與目前行程一致，或沒有可匯入的景點（日期不在任何段內或查無座標）。',
+      };
       render();
       return;
     }
@@ -2431,7 +2441,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
     aiImportSeq++;
     state.aiImport = null;
-    const notice = `已從 AI 行程匯入 ${added} 個景點${skipped > 0 ? `（略過 ${skipped} 個）` : ''}`;
+    const notice = `已從 AI 行程匯入：新增 ${added}、更新 ${updatedCount}、刪除 ${deleted}${skipped > 0 ? `（略過 ${skipped} 個）` : ''}`;
     try {
       await store.saveTrip(updated);
       state.trips = state.trips.map((t) => (t.id === updated.id ? updated : t));
@@ -2554,10 +2564,21 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
 
     const planned = ai.planned ?? [];
-    // 模擬匯入後計算合理性與座標異常，只顯示與本次匯入日期／景點相關的結果（不寫入行程）
-    const previewInfo = buildAiPreviewInfo(trip, buildResolvedDays(ai));
-    let readyCount = 0;
-    let skippedCount = 0;
+    const resolvedDays = buildResolvedDays(ai);
+    // 計算本次 diff（新增／更新／刪除／不變／略過）與模擬套用後的最終 trip（不寫入行程）
+    const diff = applyAiItineraryImport(trip, resolvedDays, { replaceUnmarked: ai.replaceUnmarked });
+    const previewInfo = buildAiPreviewInfo(trip, resolvedDays, { replaceUnmarked: ai.replaceUnmarked });
+    // 同一天同名景點可能重複（第一筆新增／更新、第二筆略過）：依 changes 產生順序以佇列配對，避免後面的略過覆蓋前面的狀態
+    const changeQueues = new Map<string, AiImportChange[]>();
+    for (const c of diff.changes) {
+      if (c.kind === 'deleted') continue;
+      const key = `${c.date}:${c.name}`;
+      const queue = changeQueues.get(key) ?? [];
+      queue.push(c);
+      changeQueues.set(key, queue);
+    }
+    const changeOccurrences = new Map<string, number>();
+
     const dayNodes: HTMLElement[] = [];
     for (const day of planned) {
       const dayBadge = day.segmentId
@@ -2579,7 +2600,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         const list = el('ol', { class: 'detail-list' });
         for (const place of day.places) {
           const result = ai.results[place.name];
-          const anomaly = day.segmentId ? previewInfo.c8ByKey.get(`${day.date}:${place.name}`) : undefined;
+          const trimmedName = place.name.trim();
+          const ready = day.segmentId !== null && day.segmentId !== undefined && result?.status === 'ok';
+          const changeKey = `${day.date}:${trimmedName}`;
+          const occurrence = changeOccurrences.get(changeKey) ?? 0;
+          const change = ready ? changeQueues.get(changeKey)?.[occurrence] : undefined;
+          if (ready) changeOccurrences.set(changeKey, occurrence + 1);
+          const anomaly = day.segmentId ? previewInfo.c8ByKey.get(`${day.date}:${trimmedName}`) : undefined;
           const metaParts: string[] = [];
           if (place.stayMinutes !== null) metaParts.push(`停留 ${place.stayMinutes} 分`);
           if (place.mustVisit) metaParts.push('★必去');
@@ -2590,24 +2617,40 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           let geoText: string;
           if (!day.segmentId) {
             geoText = '略過（日期無對應段）';
-            skippedCount++;
           } else if (result?.status === 'ok') {
-            geoText = `座標 ${result.coord.lat}, ${result.coord.lng}（${result.displayName}）`;
-            readyCount++;
+            geoText = change?.kind === 'skipped' ? change.reason ?? '略過' : `座標 ${result.coord.lat}, ${result.coord.lng}（${result.displayName}）`;
           } else {
             geoText = `查無座標：${result?.reason ?? '未查詢'}（略過）`;
-            skippedCount++;
           }
-          const inferredTags =
-            result?.status === 'ok' ? inferTagsFromOsm(result.category, result.type) : [];
+          const inferredTags = ready ? inferTagsFromOsm(result!.category, result!.type) : [];
+          const statusBadge =
+            change?.kind === 'added'
+              ? el('span', { class: 'badge badge-done' }, '新增')
+              : change?.kind === 'updated'
+                ? el('span', { class: 'badge badge-done' }, '更新')
+                : change?.kind === 'unchanged'
+                  ? el('span', { class: 'badge' }, '不變')
+                  : change?.kind === 'skipped'
+                    ? el('span', { class: 'badge badge-draft' }, '略過')
+                    : null;
+          const changeSummary =
+            change?.kind === 'updated' && change.summary.length > 0
+              ? el('div', { class: 'field-hint' }, '變更：', change.summary.join('、'))
+              : null;
           list.append(
             el(
               'li',
               {},
               el('strong', {}, place.name),
+              statusBadge,
               renderTagChips(inferredTags),
               metaParts.length > 0 ? `（${metaParts.join('，')}）` : null,
-              el('div', { class: result?.status === 'ok' || !day.segmentId ? 'meta' : 'field-hint' }, geoText),
+              el(
+                'div',
+                { class: !day.segmentId || result?.status !== 'ok' || change?.kind === 'skipped' ? 'field-hint' : 'meta' },
+                geoText,
+              ),
+              changeSummary,
               anomaly
                 ? el(
                     'div',
@@ -2647,9 +2690,57 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       el(
         'p',
         { class: 'meta' },
-        `可匯入 ${readyCount} 個景點${skippedCount > 0 ? `，略過 ${skippedCount} 個（日期無對應段或查無座標）` : ''}；新景點會接在對應日期既有景點之後。`,
+        `新增 ${diff.added}、更新 ${diff.updated}、刪除 ${diff.deleted}、不變 ${diff.unchanged}${diff.skipped > 0 ? `、略過 ${diff.skipped}` : ''}；以新檔取代舊版 AI 匯入景點；手動景點保留。`,
       ),
     );
+
+    const unmarked = unmarkedAssignedPlaces(trip);
+    if (unmarked.length > 0) {
+      box.append(
+        el(
+          'label',
+          { class: 'field' },
+          el('input', {
+            type: 'checkbox',
+            name: 'replaceUnmarked',
+            checked: ai.replaceUnmarked,
+            onchange: (ev) => {
+              ai.replaceUnmarked = (ev.target as HTMLInputElement).checked;
+              render();
+            },
+          }),
+          el(
+            'span',
+            { class: 'field-label' },
+            `同時取代目前既有、未標記來源的 ${unmarked.length} 個景點（可能含手動景點，確認預覽清單）`,
+          ),
+        ),
+        el(
+          'p',
+          { class: 'field-hint' },
+          ai.replaceUnmarked
+            ? `已勾選：這 ${unmarked.length} 個未標記來源的既有景點會視為舊版 AI 匯入，一併配對／刪除。`
+            : `未勾選：這 ${unmarked.length} 個既有景點會保留不動。`,
+        ),
+      );
+    }
+
+    if (diff.deleted > 0) {
+      const deletedChanges = diff.changes.filter((c) => c.kind === 'deleted');
+      box.append(
+        el(
+          'div',
+          { class: 'card' },
+          el('h4', {}, '將刪除的舊版景點'),
+          el(
+            'ul',
+            { class: 'detail-list' },
+            ...deletedChanges.map((c) => el('li', {}, c.date === '' ? `候選池・${c.name}` : `${c.date}・${c.name}`)),
+          ),
+        ),
+      );
+    }
+
     if (ai.parsed && ai.parsed.warnings.length > 0) {
       box.append(
         el(
@@ -2673,10 +2764,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           {
             type: 'button',
             class: 'btn btn-primary btn-sm',
-            disabled: readyCount === 0,
+            disabled: diff.added + diff.updated + diff.deleted === 0,
             onclick: () => void handleAiApply(),
           },
-          `確認匯入 ${readyCount} 個景點`,
+          '確認套用',
         ),
         el(
           'button',
@@ -2797,6 +2888,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                   results: {},
                   progress: { done: 0, total: 0 },
                   error: null,
+                  replaceUnmarked: false,
                 };
                 clearMessages();
                 handleAiParse(trip, draft.rawText);
@@ -2830,6 +2922,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                 results: {},
                 progress: { done: 0, total: 0 },
                 error: null,
+                replaceUnmarked: false,
               };
               clearMessages();
               render();

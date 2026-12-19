@@ -229,6 +229,9 @@ function validatePlace(value: unknown, path: string, add: AddError, segmentId: s
   if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.some((t) => typeof t !== 'string'))) {
     add(`${path}.tags`, '必須是字串陣列');
   }
+  if (value.source !== undefined && value.source !== 'ai-import') {
+    add(`${path}.source`, '必須是 "ai-import" 或不填');
+  }
   for (const key of ['actualTravelToNextMinutes', 'actualTravelFromAnchorMinutes', 'actualTravelToAnchorMinutes'] as const) {
     const v = value[key];
     if (v !== undefined && v !== null && !isNonNegNumber(v)) {

@@ -1,7 +1,7 @@
 import { scheduleDates } from '../model/dates';
 import { DEFAULT_DAILY_MAX_MINUTES } from '../model/factories';
 import type { CheckResult, Coord, LocalDate, Place, Segment, Trip } from '../model/types';
-import { applyAiItineraryImport, type ResolvedAiDay } from '../ui/aiItinerary';
+import { applyAiItineraryImport, type AiImportOptions, type ResolvedAiDay } from '../ui/aiItinerary';
 import { buildDayTransitLegs, summarizeDayTransit } from '../ui/transit';
 import { estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
 
@@ -313,15 +313,18 @@ export interface AiPreviewInfo {
   transitByDate: Map<string, { minutes: number; hasAnchor: boolean }>;
 }
 
-export function buildAiPreviewInfo(trip: Trip, resolvedDays: ResolvedAiDay[]): AiPreviewInfo {
-  const beforeIds = new Set(trip.segments.flatMap((s) => s.places.map((p) => p.id)));
-  const { trip: simulated } = applyAiItineraryImport(trip, resolvedDays);
+export function buildAiPreviewInfo(
+  trip: Trip,
+  resolvedDays: ResolvedAiDay[],
+  options: AiImportOptions = {},
+): AiPreviewInfo {
+  const { trip: simulated, changes } = applyAiItineraryImport(trip, resolvedDays, options);
 
-  // 新景點 id → `${date}:${name}`（僅本次匯入且有有效座標者）
+  // 本次匯入景點 id → `${date}:${name}`（新增、更新與不變皆對應新檔景點）
   const keyById = new Map<string, string>();
-  for (const seg of simulated.segments) {
-    for (const p of seg.places) {
-      if (!beforeIds.has(p.id) && p.assignedDate) keyById.set(p.id, `${p.assignedDate}:${p.name}`);
+  for (const c of changes) {
+    if ((c.kind === 'added' || c.kind === 'updated' || c.kind === 'unchanged') && c.placeId) {
+      keyById.set(c.placeId, `${c.date}:${c.name}`);
     }
   }
 

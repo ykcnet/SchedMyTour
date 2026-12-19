@@ -86,6 +86,8 @@ export interface Place {
   actualTravelFromAnchorMinutes?: number | null;
   /** 當日最後一個景點 → 住宿／當日往返中心點的實填交通時間（分鐘） */
   actualTravelToAnchorMinutes?: number | null;
+  /** 來源標記：只有 AI 行程 Markdown 匯入建立的景點帶 'ai-import'；其他流程不設此欄位 */
+  source?: 'ai-import';
 }
 
 export interface DayTrip {
