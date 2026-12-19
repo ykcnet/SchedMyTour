@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：修正 AI 行程重新匯入新舊景點並存（差異預覽、確認後以新版取代舊版 AI 景點並保留手動景點）已上線（`05b8b76`，v0.2.0・版本序 49）；前次：Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
+> 最新功能：PWA 圖示改紅色地圖釘並收窄寬度已上線（`5421ab8`，v0.2.0・版本序 51）；前次：AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
 
 ## 目前狀態
 
@@ -231,14 +231,14 @@
   - `scripts/smoke.mjs`：AI 匯入流程按鈕與 notice 文字同步（確認套用／已從 AI 行程匯入：新增 1、更新 0、刪除 0）。
   - 測試：29 files、367 tests passed；`tsc`、`build`、`smoke` 通過；線上 `v0.2.0 #49`、`sw.js` BUILD_ID `0.2.0-49-05b8b76`（critic 審查後修正 Medium：重複同名預覽 badge 改佇列配對、舊版候選池 AI 景點重匯時一併移除並保留手動候選池景點；Low：replaceUnmarked 相同內容補來源標記摘要）。
 
-- [已做] **PWA 圖示改紅色地圖釘並收窄寬度（2026-12-19，未 commit／部署）**：
+- [已做] **PWA 圖示改紅色地圖釘並收窄寬度（2026-12-19，已部署 `5421ab8`／版本序 51）**：
   - `public/icons/icon.svg`：地圖釘漸層由白色（`#ffffff`→`#dffcf6`）改為紅色（`#ef4444`→`#b91c1c`）；地圖釘路徑水平收窄約 11%（寬 224→200 viewBox 單位），內部圓半徑 62→58 保持比例。
   - 以 headless Chrome 由 `icon.svg` 重新產出 `icon-192.png`、`icon-512.png`、`icon-maskable-192.png`、`icon-maskable-512.png`、`apple-touch-icon.png`（180×180）；README 圖示說明同步更新。
-  - 測試：`npx vitest run`、`tsc`、`build`、`smoke` 通過（詳見證據）。
+  - 測試：`npx vitest run` 29 files／367 tests、`tsc`、`build`、`smoke` 通過；線上 `v0.2.0 #51`、`sw.js` BUILD_ID `0.2.0-51-5421ab8`。
 
 ## 下一步（使用者操作）
 
-1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `05b8b76`（v0.2.0・版本序 49，AI 行程重新匯入差異預覽與取代舊版）；版本序隨每次提交自動 +1。
+1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `5421ab8`（v0.2.0・版本序 51，PWA 圖示改紅色地圖釘並收窄寬度）；版本序隨每次提交自動 +1。
 2. Android 實機先前已確認：線上載入、manifest、SW 接管、可安裝（`Page.getInstallabilityErrors` 為空）、離線重新載入、新增/刪除行程、PWA 更新提示、Google Maps 分享選單選 SchedMyTour 並成功匯入預覽（2026-12-18，v0.2.0 #41）、離線圖磚（v0.2.0 #42）、Chrome 選單「安裝並建立捷徑」已安裝狀態顯示可直接開啟（v0.2.0 #43）、Chrome 全新安裝提示（v0.2.0 #46）、ICS 匯出並匯入 LifeTempo 行事曆（2026-12-18，v0.2.0 #44）。
 3. 無其他手機手動項目；無 iPhone 裝置，iPhone Safari 未實測。
 4. 目前暫停實測：LifeTempo 測試事件（30 筆）與手機 Downloads 測試檔已清除；待使用者重新規劃香港行程資料後，再重新匯出 ICS／匯入 LifeTempo 實測。
