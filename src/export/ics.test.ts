@@ -136,4 +136,13 @@ describe('ICS 行事曆檔輸出', () => {
     expect(ics).not.toContain('BEGIN:VEVENT');
     expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true);
   });
+
+  it('城市間交通模式 metro 輸出地鐵（捷運）標籤', () => {
+    const trip = makeTrip();
+    trip.transfers[1]!.mode = 'metro';
+    const ics = unfold(buildIcs(trip, NOW));
+    const uid = `UID:${trip.id}-transfer-${trip.transfers[1]!.id}@schedmytour`;
+    const block = ics.slice(ics.indexOf(uid), ics.indexOf('END:VEVENT', ics.indexOf(uid)));
+    expect(block).toContain('交通：東京 → 京都（地鐵（捷運））');
+  });
 });

@@ -39,6 +39,24 @@ export function applyDayTripSearchPick(
   };
 }
 
+export interface PlaceSearchValues {
+  name: string;
+  lat: string;
+  lng: string;
+}
+
+/** 從 OSM 搜尋結果帶入景點：座標一定更新，名稱只在原本空白時帶入（不覆蓋既有標籤、停留時間、備註等） */
+export function applyPlaceSearchPick(
+  values: PlaceSearchValues,
+  result: NominatimResult,
+): PlaceSearchValues {
+  return {
+    name: values.name.trim() === '' ? result.name : values.name,
+    lat: String(result.coord.lat),
+    lng: String(result.coord.lng),
+  };
+}
+
 function unavailableText(reason: string): string {
   switch (reason) {
     case 'rate-limited':
@@ -59,7 +77,7 @@ export interface CoordinateSearchOptions {
 }
 
 /**
- * 表單內嵌的 OSM 地點搜尋框（住宿、當日往返中心點共用）。
+ * 表單內嵌的 OSM 地點搜尋框（住宿、當日往返中心點、景點共用）。
  * 只有按下「搜尋地點」或在搜尋框按 Enter 才會送出請求；不自動 autocomplete。
  */
 export function createCoordinateSearchBox(options: CoordinateSearchOptions): HTMLElement {

@@ -43,6 +43,15 @@ describe('當日往返日設定', () => {
     expect(validateExportFile(buildExportFile([updated])).ok).toBe(true);
   });
 
+  it('主要交通方式支援地鐵（捷運）', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    const updated = buildDayTripUpsert(trip, seg.id, inputOf({ mode: 'metro' }));
+    expect(updated.segments[0]!.dayTrips[0]!.mode).toBe('metro');
+    const validation = validateExportFile(buildExportFile([updated]));
+    expect(validation.ok, validation.ok ? '' : validation.errors.join('\n')).toBe(true);
+  });
+
   it('來回交通時間留空存為 null；半徑可自訂', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;

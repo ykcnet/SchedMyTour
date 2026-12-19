@@ -6,8 +6,8 @@ export const SCHEMA_VERSION = '1.2';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CURRENCY_RE = /^[A-Z]{3}$/;
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
-const TRANSFER_MODES = ['plane', 'hsr', 'train', 'bus', 'other'] as const;
-const DAYTRIP_MODES = ['hsr', 'train', 'bus', 'drive', 'other'] as const;
+const TRANSFER_MODES = ['plane', 'hsr', 'train', 'bus', 'metro', 'other'] as const;
+const DAYTRIP_MODES = ['hsr', 'train', 'bus', 'metro', 'drive', 'other'] as const;
 const NODE_TYPES = ['outbound', 'inter-segment', 'inbound', 'manual'] as const;
 
 export interface ValidationSuccess {
@@ -248,7 +248,7 @@ function validateDayTrip(value: unknown, path: string, add: AddError, segmentId:
   validateUuid(value.id, `${path}.id`, add, seen);
   if (value.segmentId !== segmentId) add(`${path}.segmentId`, '必須與所屬段 id 一致');
   if (!isValidLocalDate(value.date)) add(`${path}.date`, '必須是 YYYY-MM-DD');
-  if (!isOneOf(value.mode, DAYTRIP_MODES)) add(`${path}.mode`, '必須是 hsr、train、bus、drive 或 other');
+  if (!isOneOf(value.mode, DAYTRIP_MODES)) add(`${path}.mode`, '必須是 hsr、train、bus、metro、drive 或 other');
   if (!isNonEmptyString(value.centerName)) add(`${path}.centerName`, '必填');
   validateCoord(value.centerCoord, `${path}.centerCoord`, add);
   if (value.radiusKm !== null && !isPositiveNumber(value.radiusKm)) {
@@ -385,7 +385,7 @@ function validateTransfer(
   }
 
   if (value.mode !== undefined && value.mode !== null && !isOneOf(value.mode, TRANSFER_MODES)) {
-    add(`${path}.mode`, '必須是 plane、hsr、train、bus、other 或 null');
+    add(`${path}.mode`, '必須是 plane、hsr、train、bus、metro、other 或 null');
   }
   if (!isNonEmptyString(value.originName)) add(`${path}.originName`, '必填');
   if (!isValidTimeZone(value.originTimezone)) add(`${path}.originTimezone`, '必須是有效的 IANA 時區');

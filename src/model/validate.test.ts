@@ -230,6 +230,24 @@ describe('JSON 匯入驗證', () => {
     expect(errorsOf(exportOf(trip)).join('\n')).toContain('同一天只能有一筆當日往返設定');
   });
 
+  it('當日往返模式接受 metro（捷運）並拒絕未知模式', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.dayTrips.push(
+      createDayTrip({
+        segmentId: seg.id,
+        date: '2026-04-02',
+        mode: 'metro',
+        centerName: '上野站',
+        centerCoord: { lat: 35.7141, lng: 139.7774 },
+      }),
+    );
+    expect(errorsOf(exportOf(trip))).toEqual([]);
+    const bad = structuredClone(trip);
+    bad.segments[0]!.dayTrips[0]!.mode = 'subway' as never;
+    expect(errorsOf(exportOf(bad)).join('\n')).toContain('必須是 hsr、train、bus、metro、drive 或 other');
+  });
+
   it('拒絕同一天 order 重複或未從 1 連號', () => {
     const duplicate = makeTrip();
     duplicate.segments[0]!.places[1]!.order = 1;
@@ -298,5 +316,11 @@ describe('JSON 匯入驗證', () => {
     const trip2 = makeTrip();
     trip2.transfers[1]!.departure = '2026-04-04 09:00';
     expect(errorsOf(exportOf(trip2)).join('\n')).toContain('必須是 YYYY-MM-DDTHH:mm 或 null');
+  });
+
+  it('Transfer 模式支援 metro 並寫入輸出', () => {
+    const trip = makeTrip();
+    trip.transfers[1]!.mode = 'metro';
+    expect(errorsOf(exportOf(trip))).toEqual([]);
   });
 });

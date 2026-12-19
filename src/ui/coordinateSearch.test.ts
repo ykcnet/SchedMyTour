@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NominatimResult } from '../services/nominatim';
-import { applyDayTripSearchPick, applyLodgingSearchPick } from './coordinateSearch';
+import { applyDayTripSearchPick, applyLodgingSearchPick, applyPlaceSearchPick } from './coordinateSearch';
 
 const RESULT: NominatimResult = {
   name: '東京站',
@@ -46,6 +46,19 @@ describe('OSM 搜尋結果帶入表單', () => {
       centerName: '鎌倉站',
       centerLat: '35.681236',
       centerLng: '139.767125',
+    });
+  });
+
+  it('景點：空白名稱帶入，座標更新；已填名稱保留', () => {
+    expect(applyPlaceSearchPick({ name: '', lat: '', lng: '' }, RESULT)).toEqual({
+      name: '東京站',
+      lat: '35.681236',
+      lng: '139.767125',
+    });
+    expect(applyPlaceSearchPick({ name: '淺草寺', lat: '35.7', lng: '139.7' }, RESULT)).toEqual({
+      name: '淺草寺',
+      lat: '35.681236',
+      lng: '139.767125',
     });
   });
 });

@@ -13,7 +13,7 @@ export interface DayTripFormInput {
   notes: string;
 }
 
-const DAYTRIP_MODES: DayTripMode[] = ['hsr', 'train', 'bus', 'drive', 'other'];
+const DAYTRIP_MODES: DayTripMode[] = ['hsr', 'train', 'bus', 'metro', 'drive', 'other'];
 
 /**
  * 新增或更新當日往返設定：
@@ -122,6 +122,7 @@ export const DAYTRIP_MODE_LABELS: Record<DayTripMode, string> = {
   hsr: '高鐵',
   train: '火車',
   bus: '巴士',
+  metro: '地鐵（捷運）',
   drive: '自駕',
   other: '其他',
 };

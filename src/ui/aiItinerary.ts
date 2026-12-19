@@ -9,6 +9,12 @@ export interface AiPlacePlan {
   mustVisit: boolean;
   ticketPrice: Money | null;
   notes: string;
+  /** 抵達此景點前的交通時間（分鐘，generic；當日第一個景點視為從住宿／中心點出發） */
+  travelMinutes?: number;
+  /** 明確從住宿（或當日往返中心）出發到這個景點的交通時間（分鐘） */
+  fromAnchorMinutes?: number;
+  /** 明確回住宿（或當日往返中心）的交通時間（分鐘） */
+  toAnchorMinutes?: number;
 }
 
 export interface AiDayPlan {
@@ -26,6 +32,116 @@ function appendNote(place: AiPlacePlan, text: string): void {
   const value = text.trim();
   if (value === '') return;
   place.notes = place.notes === '' ? value : `${place.notes}；${value}`;
+}
+
+/** 交通工具／步行等 generic 交通關鍵字（交通、車程、步行、捷運、地鐵、巴士、公車、開車、的士） */
+const GENERIC_TRAVEL_RE =
+  /^(?:約\s*)?(?:交通(?:時間)?|車程|步行|捷運|地鐵|巴士|公車|開車|的士)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:分鐘|分)$/;
+
+/** 住宿／當日往返中心等錨點關鍵字 */
+const ANCHOR_WORDS = '酒店|住宿|住處|飯店|旅館|民宿|當日往返中心';
+const TRANSPORT_WORDS =
+  '(?:(?:步行|搭乘|搭車|開車|轉乘|出發|前往|坐|乘|搭|地鐵|捷運|巴士|公車|火車|高鐵|計程車|的士)\\s*){0,3}';
+
+/** 「從酒店步行約 8 分鐘」→ fromAnchor；子項目與括號 meta 共用 */
+const FROM_ANCHOR_RE = new RegExp(
+  `^從(?:${ANCHOR_WORDS})\\s*${TRANSPORT_WORDS}(?:約\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:分鐘|分)$`,
+);
+
+/** 「回程 20 分」「返回住宿 20 分」「回酒店步行約 8 分鐘」→ toAnchor */
+const TO_ANCHOR_RE = new RegExp(
+  `^(?:回程|返回住宿|回(?:${ANCHOR_WORDS}))\\s*[:：]?\\s*${TRANSPORT_WORDS}(?:約\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:分鐘|分)$`,
+);
+
+function travelMinutesOf(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** 剝除「交通：」「交通時間：」等標籤前綴（沒有前綴時原樣回傳） */
+function stripTravelPrefix(text: string): string {
+  const prefixed =
+    /^(?:交通(?:時間)?|車程|步行|捷運|地鐵|巴士|公車|開車|的士)\s*[:：]\s*(.+)$/.exec(text);
+  return prefixed ? prefixed[1]!.trim() : text;
+}
+
+/** 把一段純交通文字解析成交通欄位（generic／從住宿／回住宿），非交通文字回 null */
+function parseTravelPart(text: string): { fromAnchor?: number; toAnchor?: number; travel?: number } | null {
+  let s = stripTravelPrefix(text.trim());
+  let m: RegExpExecArray | null;
+  m = FROM_ANCHOR_RE.exec(s);
+  if (m) {
+    const v = travelMinutesOf(m[1]);
+    if (v !== null) return { fromAnchor: v };
+  }
+  m = TO_ANCHOR_RE.exec(s);
+  if (m) {
+    const v = travelMinutesOf(m[1]);
+    if (v !== null) return { toAnchor: v };
+  }
+  m = GENERIC_TRAVEL_RE.exec(s);
+  if (m) {
+    const v = travelMinutesOf(m[1]);
+    if (v !== null) return { travel: v };
+  }
+  if (s !== text.trim()) {
+    const bare = /^(?:約\s*)?(\d+(?:\.\d+)?)\s*(?:分鐘|分)$/.exec(s);
+    if (bare) {
+      const v = travelMinutesOf(bare[1]);
+      if (v !== null) return { travel: v };
+    }
+  }
+  return null;
+}
+
+/** 把解析出的交通欄位寫回 place（只在尚未設定時寫入） */
+function applyTravelPart(place: AiPlacePlan, travel: { fromAnchor?: number; toAnchor?: number; travel?: number }): void {
+  if (travel.fromAnchor !== undefined && place.fromAnchorMinutes === undefined) {
+    place.fromAnchorMinutes = travel.fromAnchor;
+  }
+  if (travel.toAnchor !== undefined && place.toAnchorMinutes === undefined) {
+    place.toAnchorMinutes = travel.toAnchor;
+  }
+  if (travel.travel !== undefined && place.travelMinutes === undefined) {
+    place.travelMinutes = travel.travel;
+  }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 去城市後綴：把名稱結尾的「城市名」移除（例如「蓮香樓 香港」→「蓮香樓」） */
+function stripCitySuffix(name: string, cityName: string): string {
+  const trimmed = name.trim();
+  if (cityName === '') return trimmed;
+  return trimmed.replace(new RegExp(`${escapeRegExp(cityName)}\\s*$`), '').trim();
+}
+
+/** 從當日標題擷取城市名（例如「香港｜年初二」→「香港」） */
+function cityNameFromTitle(title: string): string {
+  return title.split(/[｜|（(]/)[0]!.trim();
+}
+
+/** 「從<前一個景點名稱>步行約 8 分鐘」→ generic travelMinutes（前一個景點名稱或去城市後綴主名） */
+function parseFromPrevious(text: string, prev: AiPlacePlan, cityName: string): number | null {
+  const candidates = new Set<string>();
+  const full = prev.name.trim();
+  if (full !== '') candidates.add(full);
+  const main = stripCitySuffix(full, cityName);
+  if (main !== '' && main !== full) candidates.add(main);
+  for (const name of candidates) {
+    const re = new RegExp(
+      `^從${escapeRegExp(name)}\\s*${TRANSPORT_WORDS}(?:約\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:分鐘|分)$`,
+    );
+    const m = re.exec(text);
+    if (m) {
+      const v = travelMinutesOf(m[1]);
+      if (v !== null) return v;
+    }
+  }
+  return null;
 }
 
 function parseMetaPart(place: AiPlacePlan, rawPart: string): void {
@@ -48,6 +164,11 @@ function parseMetaPart(place: AiPlacePlan, rawPart: string): void {
     return;
   }
   if (part === '免費') return;
+  const travel = parseTravelPart(part);
+  if (travel) {
+    applyTravelPart(place, travel);
+    return;
+  }
   appendNote(place, part);
 }
 
@@ -178,6 +299,11 @@ export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
         currentPlace.mustVisit = true;
         return;
       }
+      const travel = parseTravelPart(content);
+      if (travel) {
+        applyTravelPart(currentPlace, travel);
+        return;
+      }
       appendNote(currentPlace, content);
       return;
     }
@@ -185,6 +311,47 @@ export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
     if (line === '---' || line === '***' || line.startsWith('>')) return;
     warnings.push(`第 ${lineNo} 行無法解析，已略過：${line}`);
   });
+
+  // 第二階段：掃描每日景點的備註，保守解析自然語言交通時間（「從酒店步行約 8 分鐘」→ fromAnchor；
+  // 「從<前一個景點>步行約 8 分鐘」→ generic travelMinutes）。不可誤抓站口步行距離等無「從」起頭的文字。
+  for (const day of days) {
+    const cityName = cityNameFromTitle(day.title);
+    day.places.forEach((place, i) => {
+      if (place.notes === '') return;
+      const prev = i > 0 ? day.places[i - 1]! : null;
+      for (const raw of place.notes.split(/[；;。\n，,]/)) {
+        const text = stripTravelPrefix(raw.trim());
+        if (text === '') continue;
+        if (place.fromAnchorMinutes === undefined) {
+          const m = FROM_ANCHOR_RE.exec(text);
+          if (m) {
+            const v = travelMinutesOf(m[1]);
+            if (v !== null) {
+              place.fromAnchorMinutes = v;
+              continue;
+            }
+          }
+        }
+        if (place.toAnchorMinutes === undefined) {
+          const m = TO_ANCHOR_RE.exec(text);
+          if (m) {
+            const v = travelMinutesOf(m[1]);
+            if (v !== null) {
+              place.toAnchorMinutes = v;
+              continue;
+            }
+          }
+        }
+        if (place.travelMinutes === undefined && prev) {
+          const v = parseFromPrevious(text, prev, cityName);
+          if (v !== null) {
+            place.travelMinutes = v;
+            continue;
+          }
+        }
+      }
+    });
+  }
 
   return { days, warnings };
 }
@@ -323,6 +490,74 @@ function applyAiFields(target: Place, newPlace: ResolvedAiPlace): void {
   target.source = 'ai-import';
 }
 
+/** 依解析出的交通時間算出的實填交通欄位指派（僅含新檔有提供的值） */
+interface TravelAssignments {
+  /** 寫入該景點 actualTravelFromAnchorMinutes（fromAnchorMinutes 或當日首景點的 generic） */
+  fromAnchor?: number;
+  /** 寫入該景點 actualTravelToNextMinutes（後一個景點的 generic） */
+  toNext?: number;
+  /** 寫入該景點 actualTravelToAnchorMinutes（toAnchorMinutes） */
+  toAnchor?: number;
+}
+
+/** 舊交通值因所屬路段已變（首／末景點或下一景點改變）而不再適用時標記清除 */
+interface TravelClears {
+  fromAnchor?: boolean;
+  toNext?: boolean;
+  toAnchor?: boolean;
+}
+
+/**
+ * 把交通指派套用到既有景點，回傳可讀變更摘要（值相同或未提供則不更動）。
+ * clears 只用於 AI 來源景點在新檔重排／刪除後、該段關係已改變且新檔未提供新值時清除舊值。
+ */
+function applyTravelTimes(
+  target: Place,
+  desired: TravelAssignments | undefined,
+  clears: TravelClears = {},
+): string[] {
+  const summary: string[] = [];
+  if (desired?.fromAnchor !== undefined) {
+    const old = target.actualTravelFromAnchorMinutes ?? null;
+    if (old !== desired.fromAnchor) {
+      target.actualTravelFromAnchorMinutes = desired.fromAnchor;
+      summary.push(old === null ? `住宿→景點 ${desired.fromAnchor} 分` : `住宿→景點 ${old}→${desired.fromAnchor} 分`);
+    }
+  } else if (clears.fromAnchor && target.actualTravelFromAnchorMinutes != null) {
+    target.actualTravelFromAnchorMinutes = null;
+    summary.push('住宿→景點 清除');
+  }
+  if (desired?.toNext !== undefined) {
+    const old = target.actualTravelToNextMinutes ?? null;
+    if (old !== desired.toNext) {
+      target.actualTravelToNextMinutes = desired.toNext;
+      summary.push(old === null ? `交通 ${desired.toNext} 分` : `交通 ${old}→${desired.toNext} 分`);
+    }
+  } else if (clears.toNext && target.actualTravelToNextMinutes != null) {
+    target.actualTravelToNextMinutes = null;
+    summary.push('交通 清除');
+  }
+  if (desired?.toAnchor !== undefined) {
+    const old = target.actualTravelToAnchorMinutes ?? null;
+    if (old !== desired.toAnchor) {
+      target.actualTravelToAnchorMinutes = desired.toAnchor;
+      summary.push(old === null ? `景點→住宿 ${desired.toAnchor} 分` : `景點→住宿 ${old}→${desired.toAnchor} 分`);
+    }
+  } else if (clears.toAnchor && target.actualTravelToAnchorMinutes != null) {
+    target.actualTravelToAnchorMinutes = null;
+    summary.push('景點→住宿 清除');
+  }
+  return summary;
+}
+
+/** 把交通指派直接寫到新建景點（新增不需變更摘要） */
+function applyTravelToNewPlace(target: Place, desired: TravelAssignments | undefined): void {
+  if (!desired) return;
+  if (desired.fromAnchor !== undefined) target.actualTravelFromAnchorMinutes = desired.fromAnchor;
+  if (desired.toNext !== undefined) target.actualTravelToNextMinutes = desired.toNext;
+  if (desired.toAnchor !== undefined) target.actualTravelToAnchorMinutes = desired.toAnchor;
+}
+
 function hasManualConflict(trip: Trip, date: string, name: string): boolean {
   return trip.segments.some((s) =>
     s.places.some((p) => p.source === undefined && p.assignedDate === date && p.name.trim() === name),
@@ -397,7 +632,9 @@ export function applyAiItineraryImport(
   }
   const keptOldIds = new Set<string>();
   const processedNewKeys = new Set<string>();
+  const appliedIds = new Map<string, string>();
   const dateAiIds = new Map<string, string[]>();
+  const newOrderIdsByDate = new Map<string, string[]>();
   const affectedDates = new Set<string>();
 
   let added = 0;
@@ -408,6 +645,9 @@ export function applyAiItineraryImport(
     const list = dateAiIds.get(date) ?? [];
     list.push(id);
     dateAiIds.set(date, list);
+    const fileList = newOrderIdsByDate.get(date) ?? [];
+    fileList.push(id);
+    newOrderIdsByDate.set(date, fileList);
   };
 
   for (const np of newPlaces) {
@@ -432,6 +672,7 @@ export function applyAiItineraryImport(
       const targetPlace = targetSeg?.places.find((p) => p.id === old.place.id);
       if (targetPlace) {
         pushAiId(np.date, targetPlace.id);
+        appliedIds.set(key, targetPlace.id);
         if (summary.length > 0) {
           applyAiFields(targetPlace, np.place);
           changes.push({ kind: 'updated', date: np.date, name: np.name, placeId: targetPlace.id, summary });
@@ -452,6 +693,7 @@ export function applyAiItineraryImport(
         const newId = createAddedPlace(updated, np, changes);
         if (newId !== null) {
           added++;
+          appliedIds.set(key, newId);
           pushAiId(np.date, newId);
           affectedDates.add(np.date);
         } else {
@@ -476,6 +718,7 @@ export function applyAiItineraryImport(
     const newId = createAddedPlace(updated, np, changes);
     if (newId !== null) {
       added++;
+      appliedIds.set(key, newId);
       pushAiId(np.date, newId);
       affectedDates.add(np.date);
     } else {
@@ -507,6 +750,31 @@ export function applyAiItineraryImport(
     }
   }
 
+  // 舊檔索引（供舊順序比對與交通值清除）；source 以舊檔為準，避免把未標記的手動景點當 AI 景點處理
+  const oldById = new Map<string, Place>();
+  for (const segment of trip.segments) {
+    for (const place of segment.places) oldById.set(place.id, place);
+  }
+
+  // 新檔景點相對順序（僅既有 AI 景點之間）與舊順序不同 → 列為受影響日並記「順序變更」
+  const orderChangedDates = new Set<string>();
+  for (const [date, ids] of newOrderIdsByDate) {
+    const newKeptOld = ids.filter((id) => oldById.get(id)?.source === 'ai-import');
+    if (newKeptOld.length < 2) continue;
+    const newSet = new Set(newKeptOld);
+    const oldSeq: string[] = [];
+    for (const segment of trip.segments) {
+      const list = segment.places
+        .filter((p) => p.source === 'ai-import' && p.assignedDate === date && newSet.has(p.id))
+        .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+      for (const p of list) oldSeq.push(p.id);
+    }
+    if (oldSeq.length !== newKeptOld.length || oldSeq.some((id, i) => id !== newKeptOld[i])) {
+      orderChangedDates.add(date);
+      affectedDates.add(date);
+    }
+  }
+
   // 重建受影響日期的 order：手動景點依原 order 在前，新檔 AI 景點依新檔順序在後
   if (affectedDates.size > 0) {
     for (const segment of updated.segments) {
@@ -533,7 +801,170 @@ export function applyAiItineraryImport(
     }
   }
 
-  if (added > 0 || updatedCount > 0 || deleted > 0) {
+  // 交通時間：依新檔每日順序寫入對應 actualTravel 欄位；既有景點僅交通時間／順序變更時也要列 updated
+  for (const date of orderChangedDates) {
+    for (const id of newOrderIdsByDate.get(date) ?? []) {
+      if (!oldById.has(id)) continue;
+      const change = changes.find(
+        (c) => c.placeId === id && (c.kind === 'unchanged' || c.kind === 'updated'),
+      );
+      if (!change || change.summary.includes('順序變更')) continue;
+      change.summary.push('順序變更');
+      if (change.kind === 'unchanged') {
+        change.kind = 'updated';
+        unchanged--;
+        updatedCount++;
+      }
+    }
+  }
+
+  const desiredTravel = new Map<string, TravelAssignments>();
+  const desiredFor = (placeId: string): TravelAssignments => {
+    let desired = desiredTravel.get(placeId);
+    if (!desired) {
+      desired = {};
+      desiredTravel.set(placeId, desired);
+    }
+    return desired;
+  };
+  const newById = new Map<string, Place>();
+  for (const segment of updated.segments) {
+    for (const place of segment.places) newById.set(place.id, place);
+  }
+  const validMinutes = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  const seenTravelKeys = new Set<string>();
+  for (const day of days) {
+    if (!day.segmentId) continue;
+    const segment = updated.segments.find((s) => s.id === day.segmentId);
+    if (!segment || !isSegmentScheduleDate(updated, segment, day.date)) continue;
+    const orderedPlaces = segment.places
+      .filter((p) => p.assignedDate === day.date)
+      .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+    for (const rp of day.resolvedPlaces) {
+      if (rp.status !== 'ready' || !rp.coord) continue;
+      const key = `${day.date}:${rp.name.trim()}`;
+      if (seenTravelKeys.has(key)) continue;
+      const id = appliedIds.get(key);
+      if (!id) continue;
+      const current = newById.get(id);
+      if (!current) continue;
+      seenTravelKeys.add(key);
+      const index = orderedPlaces.findIndex((p) => p.id === id);
+      if (index < 0) continue;
+      if (validMinutes(rp.travelMinutes)) {
+        const prev = index > 0 ? orderedPlaces[index - 1] : undefined;
+        if (index === 0) {
+          desiredFor(current.id).fromAnchor = rp.travelMinutes;
+        } else if (prev && prev.source === 'ai-import') {
+          // 只把交通時間寫到 AI 景點，避免覆蓋手動景點既有值
+          desiredFor(prev.id).toNext = rp.travelMinutes;
+        }
+      }
+      if (validMinutes(rp.fromAnchorMinutes)) desiredFor(current.id).fromAnchor = rp.fromAnchorMinutes;
+      if (validMinutes(rp.toAnchorMinutes)) desiredFor(current.id).toAnchor = rp.toAnchorMinutes;
+    }
+  }
+
+  // 重排或刪除後，AI 來源既有景點的舊交通值若仍指向已不存在的路段，且新檔未提供新值 → 清除避免殘留
+  const clearsTravel = new Map<string, TravelClears>();
+  for (const day of days) {
+    if (!day.segmentId) continue;
+    const segment = updated.segments.find((s) => s.id === day.segmentId);
+    const oldSegment = trip.segments.find((s) => s.id === day.segmentId);
+    if (!segment || !oldSegment || !isSegmentScheduleDate(updated, segment, day.date)) continue;
+    const byOrder = (a: Place, b: Place) =>
+      (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
+    const newOrdered = segment.places.filter((p) => p.assignedDate === day.date).sort(byOrder);
+    const oldOrdered = oldSegment.places.filter((p) => p.assignedDate === day.date).sort(byOrder);
+    const dayKeys = new Set<string>();
+    for (const rp of day.resolvedPlaces) {
+      if (rp.status !== 'ready' || !rp.coord) continue;
+      const key = `${day.date}:${rp.name.trim()}`;
+      if (dayKeys.has(key)) continue;
+      dayKeys.add(key);
+      const id = appliedIds.get(key);
+      if (!id || !oldById.has(id)) continue;
+      const current = newById.get(id);
+      // 以套用後 source 判斷：舊版 AI 景點與本次 replaceUnmarked 配對到的舊景點都已標為 ai-import，才清除失效交通值
+      if (!current || current.source !== 'ai-import') continue;
+      const oldIdx = oldOrdered.findIndex((p) => p.id === id);
+      const newIdx = newOrdered.findIndex((p) => p.id === id);
+      if (oldIdx < 0 || newIdx < 0) continue;
+      const desired = desiredTravel.get(id);
+      const clears = clearsTravel.get(id) ?? {};
+      let changed = false;
+      if (
+        desired?.fromAnchor === undefined &&
+        (oldIdx === 0) !== (newIdx === 0) &&
+        current.actualTravelFromAnchorMinutes != null
+      ) {
+        clears.fromAnchor = true;
+        changed = true;
+      }
+      if (
+        desired?.toAnchor === undefined &&
+        (oldIdx === oldOrdered.length - 1) !== (newIdx === newOrdered.length - 1) &&
+        current.actualTravelToAnchorMinutes != null
+      ) {
+        clears.toAnchor = true;
+        changed = true;
+      }
+      if (
+        desired?.toNext === undefined &&
+        (oldOrdered[oldIdx + 1]?.id ?? null) !== (newOrdered[newIdx + 1]?.id ?? null) &&
+        current.actualTravelToNextMinutes != null
+      ) {
+        clears.toNext = true;
+        changed = true;
+      }
+      if (changed) clearsTravel.set(id, clears);
+    }
+  }
+
+  let travelChanged = false;
+  if (desiredTravel.size > 0 || clearsTravel.size > 0) {
+    const changeByPlaceId = new Map<string, AiImportChange>();
+    for (const change of changes) {
+      if (
+        change.placeId &&
+        (change.kind === 'added' || change.kind === 'updated' || change.kind === 'unchanged')
+      ) {
+        changeByPlaceId.set(change.placeId, change);
+      }
+    }
+    for (const id of new Set([...desiredTravel.keys(), ...clearsTravel.keys()])) {
+      const target = newById.get(id);
+      if (!target) continue;
+      if (!oldById.has(id)) {
+        applyTravelToNewPlace(target, desiredTravel.get(id));
+        continue;
+      }
+      const summary = applyTravelTimes(target, desiredTravel.get(id), clearsTravel.get(id));
+      if (summary.length === 0) continue;
+      travelChanged = true;
+      const change = changeByPlaceId.get(id);
+      if (change) {
+        change.summary.push(...summary);
+        if (change.kind === 'unchanged') {
+          change.kind = 'updated';
+          unchanged--;
+          updatedCount++;
+        }
+      } else {
+        changes.push({
+          kind: 'updated',
+          date: target.assignedDate ?? '',
+          name: target.name.trim(),
+          placeId: id,
+          summary,
+        });
+        updatedCount++;
+      }
+    }
+  }
+
+  if (added > 0 || updatedCount > 0 || deleted > 0 || travelChanged) {
     updated.updatedAt = now.toISOString();
   }
 

@@ -17,6 +17,7 @@ const MODE_LABELS: Record<string, string> = {
   hsr: '高鐵',
   train: '火車',
   bus: '巴士',
+  metro: '地鐵（捷運）',
   other: '其他',
 };
 

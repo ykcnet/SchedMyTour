@@ -128,6 +128,66 @@ describe('AI 行程 Markdown 解析（固定模板）', () => {
     expect(parsed.warnings.join('\n')).toContain('日期無效（2027/2/30）');
     expect(parsed.warnings.join('\n')).toContain('第 2 行不在任何日期標題下');
   });
+
+  it('括號與子項目的交通時間：generic、從住宿、回住宿', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）香港',
+        '1. 蓮香樓 香港（停留 75 分，必去，交通 8 分）',
+        '2. 文武廟 香港（停留 45 分，車程：10 分鐘）',
+        '  - 交通時間：從酒店步行約 12 分鐘',
+        '3. 大館 香港（停留 90 分）',
+        '  - 回程 15 分',
+      ].join('\n'),
+    );
+    const [a, b, c] = parsed.days[0]!.places;
+    expect(a).toMatchObject({ name: '蓮香樓 香港', travelMinutes: 8 });
+    expect(b).toMatchObject({ name: '文武廟 香港', travelMinutes: 10 });
+    expect(b!.fromAnchorMinutes).toBe(12);
+    expect(c!.toAnchorMinutes).toBe(15);
+    expect(parsed.warnings).toEqual([]);
+  });
+
+  it('自然語言備註交通時間：從酒店、從前一個景點；不誤抓站口步行與無時間文字', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）香港｜抵達',
+        '1. 蓮香樓 香港（停留 75 分，必去）',
+        '  - 備註：上環德輔道中 249–253 號，從酒店步行約 8 分鐘；百年老茶樓',
+        '2. 文武廟 香港（停留 45 分，必去）',
+        '  - 備註：上環荷李活道，從蓮香樓步行約 8 分鐘；開放至 18:00',
+        '3. 珍妮曲奇 香港（停留 20 分）',
+        '  - 備註：上環站 E2 出口步行約 2 分鐘；從大館步行可接',
+      ].join('\n'),
+    );
+    const [a, b, c] = parsed.days[0]!.places;
+    expect(a!.fromAnchorMinutes).toBe(8);
+    expect(a!.travelMinutes).toBeUndefined();
+    expect(b!.travelMinutes).toBe(8);
+    expect(c!.travelMinutes).toBeUndefined();
+    expect(c!.fromAnchorMinutes).toBeUndefined();
+  });
+
+  it('交通時間邊界：0 與小數、標籤前綴、非法值不解析', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）香港',
+        '1. 蓮香樓 香港（停留 30 分，交通 0 分）',
+        '2. 文武廟 香港（停留 30 分，交通 7.5 分）',
+        '  - 交通：從酒店出發步行約 6 分鐘',
+        '3. 大館 香港（停留 30 分，交通 很多分）',
+        '  - 備註：交通：從文武廟步行約 9 分鐘',
+        '4. 無效 香港（停留 30 分，交通 -5 分，步行 分）',
+      ].join('\n'),
+    );
+    const [a, b, c, d] = parsed.days[0]!.places;
+    expect(a!.travelMinutes).toBe(0);
+    expect(b!.travelMinutes).toBe(7.5);
+    expect(b!.fromAnchorMinutes).toBe(6);
+    expect(c!.travelMinutes).toBe(9);
+    expect(d!.travelMinutes).toBeUndefined();
+    expect(parsed.warnings).toEqual([]);
+  });
 });
 
 describe('AI 行程對應段與匯入', () => {
@@ -247,6 +307,7 @@ function resolvedDays(
       segmentName: seg?.destinationName ?? null,
       places: normalized,
       resolvedPlaces: places.map((p, i) => ({
+        ...p,
         ...normalized[i]!,
         coord: p.coord ?? { lat: 35.7148, lng: 139.7967 },
         status: p.status ?? 'ready',
@@ -608,5 +669,132 @@ describe('AI 行程重新匯入差異與取代舊版', () => {
     const validation = validateExportFile(buildExportFile([invalid]));
     expect(validation.ok).toBe(false);
     if (!validation.ok) expect(validation.errors.join('\n')).toContain('source');
+  });
+
+  it('交通時間：首次匯入寫入實填欄位、相同重匯不變、只改交通時間列更新', () => {
+    const trip = makeTrip();
+    const days1 = resolvedDays(trip, [
+      {
+        date: '2026-04-03',
+        places: [
+          { name: '淺草寺', stayMinutes: 60, fromAnchorMinutes: 12, toAnchorMinutes: 20 },
+          { name: '上野公園', stayMinutes: 45, travelMinutes: 8 },
+        ],
+      },
+    ]);
+    const first = applyAiItineraryImport(trip, days1, { now: new Date('2026-05-01T00:00:00Z') });
+    expect(first.added).toBe(2);
+    const find = (t: typeof first.trip, name: string) =>
+      t.segments[0]!.places.find((p) => p.name === name)!;
+    expect(find(first.trip, '淺草寺')).toMatchObject({
+      actualTravelFromAnchorMinutes: 12,
+      actualTravelToAnchorMinutes: 20,
+      actualTravelToNextMinutes: 8,
+    });
+    expect(find(first.trip, '上野公園').actualTravelToNextMinutes).toBeUndefined();
+    expect(validateExportFile(buildExportFile([first.trip])).ok).toBe(true);
+
+    const second = applyAiItineraryImport(first.trip, days1, { now: new Date('2026-06-01T00:00:00Z') });
+    expect(second.updated).toBe(0);
+    expect(second.unchanged).toBe(2);
+    expect(second.trip.updatedAt).toBe(first.trip.updatedAt);
+
+    const days2 = resolvedDays(first.trip, [
+      {
+        date: '2026-04-03',
+        places: [
+          { name: '淺草寺', stayMinutes: 60, fromAnchorMinutes: 12, toAnchorMinutes: 20 },
+          { name: '上野公園', stayMinutes: 45, travelMinutes: 15 },
+        ],
+      },
+    ]);
+    const third = applyAiItineraryImport(first.trip, days2, { now: new Date('2026-07-01T00:00:00Z') });
+    expect(third.updated).toBe(1);
+    expect(third.unchanged).toBe(1);
+    const changed = third.changes.find((c) => c.kind === 'updated')!;
+    expect(changed.name).toBe('淺草寺');
+    expect(changed.summary).toEqual(['交通 8→15 分']);
+    expect(find(third.trip, '淺草寺').actualTravelToNextMinutes).toBe(15);
+    expect(third.trip.updatedAt).toBe('2026-07-01T00:00:00.000Z');
+  });
+
+  it('新檔未寫交通時間時保留既有實填值，不列更新；重排後失效的舊值會清除', () => {
+    const trip = makeTrip();
+    const first = applyAiItineraryImport(trip, resolvedDays(trip, [
+      {
+        date: '2026-04-03',
+        places: [
+          { name: '淺草寺', stayMinutes: 60, travelMinutes: 10, toAnchorMinutes: 20 },
+          { name: '上野公園', stayMinutes: 45, travelMinutes: 8 },
+        ],
+      },
+    ]));
+    const find = (t: typeof first.trip, name: string) =>
+      t.segments[0]!.places.find((p) => p.name === name)!;
+    expect(find(first.trip, '淺草寺')).toMatchObject({
+      actualTravelFromAnchorMinutes: 10,
+      actualTravelToNextMinutes: 8,
+      actualTravelToAnchorMinutes: 20,
+    });
+
+    const kept = applyAiItineraryImport(first.trip, resolvedDays(first.trip, [
+      {
+        date: '2026-04-03',
+        places: [
+          { name: '淺草寺', stayMinutes: 60 },
+          { name: '上野公園', stayMinutes: 45 },
+        ],
+      },
+    ]));
+    expect(kept.unchanged).toBe(2);
+    expect(find(kept.trip, '淺草寺')).toMatchObject({
+      actualTravelFromAnchorMinutes: 10,
+      actualTravelToNextMinutes: 8,
+      actualTravelToAnchorMinutes: 20,
+    });
+
+    const reordered = applyAiItineraryImport(first.trip, resolvedDays(first.trip, [
+      {
+        date: '2026-04-03',
+        places: [
+          { name: '上野公園', stayMinutes: 45, travelMinutes: 5 },
+          { name: '淺草寺', stayMinutes: 60 },
+        ],
+      },
+    ]));
+    expect(reordered.updated).toBe(2);
+    expect(find(reordered.trip, '上野公園').actualTravelFromAnchorMinutes).toBe(5);
+    expect(find(reordered.trip, '淺草寺').actualTravelFromAnchorMinutes).toBeNull();
+    expect(find(reordered.trip, '淺草寺').actualTravelToNextMinutes).toBeNull();
+    expect(find(reordered.trip, '淺草寺').actualTravelToAnchorMinutes).toBeNull();
+    const clr = reordered.changes.find((c) => c.name === '淺草寺' && c.kind === 'updated')!;
+    expect(clr.summary).toEqual(
+      expect.arrayContaining(['住宿→景點 清除', '交通 清除', '景點→住宿 清除']),
+    );
+    expect(validateExportFile(buildExportFile([reordered.trip])).ok).toBe(true);
+  });
+
+  it('replaceUnmarked 配對到的舊景點重排時也清除失效的交通值', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.places[0]!.actualTravelFromAnchorMinutes = 9;
+    seg.places[0]!.actualTravelToNextMinutes = 4;
+    const result = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [
+        {
+          date: '2026-04-01',
+          places: [
+            { name: '銀座', stayMinutes: 90 },
+            { name: '東京站', stayMinutes: 120 },
+          ],
+        },
+      ]),
+      { replaceUnmarked: true },
+    );
+    const tokyo = result.trip.segments[0]!.places.find((p) => p.name === '東京站')!;
+    expect(tokyo.source).toBe('ai-import');
+    expect(tokyo.actualTravelFromAnchorMinutes).toBeNull();
+    expect(tokyo.actualTravelToNextMinutes).toBeNull();
   });
 });

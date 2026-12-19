@@ -80,6 +80,7 @@ import { planCheckNavigation } from './checkNav';
 import {
   applyDayTripSearchPick,
   applyLodgingSearchPick,
+  applyPlaceSearchPick,
   createCoordinateSearchBox,
 } from './coordinateSearch';
 import { el, type ElProps } from './dom';
@@ -156,6 +157,7 @@ const TRANSFER_MODE_LABELS: Record<TransferMode, string> = {
   hsr: '高鐵',
   train: '火車',
   bus: '巴士',
+  metro: '地鐵（捷運）',
   other: '其他',
 };
 
@@ -1209,6 +1211,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ['hsr', '高鐵'],
       ['train', '火車'],
       ['bus', '巴士'],
+      ['metro', '地鐵（捷運）'],
       ['other', '其他'],
     ];
 
@@ -2461,7 +2464,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
     if (ai.phase === 'input') {
       const template =
-        '## 2026-04-01（三）東京\n1. 淺草寺（停留 90 分，必去）\n2. 東京晴空塔（停留 60 分）\n  - 備註：晚上看夜景';
+        '## 2026-04-01（三）東京\n1. 淺草寺（停留 90 分，必去）\n2. 東京晴空塔（停留 60 分，交通 15 分）\n  - 備註：從淺草寺步行約 15 分鐘；晚上看夜景';
       const textarea = el('textarea', {
         name: 'aiMdText',
         rows: 8,
@@ -2497,7 +2500,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'p',
           { class: 'meta' },
-          '可貼上其他 AI 產生的行程 Markdown 或選擇 .md 檔。格式：以「## YYYY-MM-DD（星期）標題」開頭，底下用 1. 2. 編號景點；括號內可寫「停留 90 分」「必去」「門票 500 JPY」，下一行縮排「- 備註：…」。',
+          '可貼上其他 AI 產生的行程 Markdown 或選擇 .md 檔。格式：以「## YYYY-MM-DD（星期）標題」開頭，底下用 1. 2. 編號景點；括號內可寫「停留 90 分」「交通 15 分」（抵達此景點前）「必去」「門票 500 JPY」，下一行縮排「- 備註：…」；也支援「從酒店步行約 8 分鐘」等交通時間描述，會換算成景點的實際交通時間。',
         ),
         el('pre', { class: 'share-text' }, template),
         el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Markdown 內容'), textarea),
@@ -2527,7 +2530,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'p',
           { class: 'field-hint' },
-          '模板沒有座標欄位；沒有座標的景點會用 OSM Nominatim 逐一查詢（每次間隔 ≥ 1.1 秒，需要網路），匯入前會先顯示預覽供確認。日期會自動對應到包含該日的段。',
+          '模板沒有座標欄位；沒有座標的景點會用 OSM Nominatim 逐一查詢（每次間隔 ≥ 1.1 秒，需要網路），匯入前會先顯示預覽供確認。日期會自動對應到包含該日的段；交通時間（「交通 N 分」「從酒店／前一個景點步行約 N 分鐘」「回住宿 N 分」）會帶入景點的實際交通欄位，未寫則不覆蓋既有值。',
         ),
       );
       return box;
@@ -2597,10 +2600,22 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         dayBox.append(el('p', { class: 'meta' }, '此日沒有可解析的景點'));
       } else {
         const list = el('ol', { class: 'detail-list' });
+        // 同一天若有手動景點，重匯排序會把 AI 景點接在手動景點後；當日首個 AI 景點的 generic 交通時間不會套用
+        const hasManualOnDate =
+          day.segmentId !== null &&
+          day.segmentId !== undefined &&
+          trip.segments.some(
+            (s) =>
+              s.id === day.segmentId &&
+              s.places.some((p) => p.source === undefined && p.assignedDate === day.date),
+          );
+        let earlierReadyOnDate = false;
         for (const place of day.places) {
           const result = ai.results[place.name];
           const trimmedName = place.name.trim();
           const ready = day.segmentId !== null && day.segmentId !== undefined && result?.status === 'ok';
+          const firstReadyOnDate = ready && !earlierReadyOnDate;
+          if (ready) earlierReadyOnDate = true;
           const changeKey = `${day.date}:${trimmedName}`;
           const occurrence = changeOccurrences.get(changeKey) ?? 0;
           const change = ready ? changeQueues.get(changeKey)?.[occurrence] : undefined;
@@ -2608,6 +2623,19 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           const anomaly = day.segmentId ? previewInfo.c8ByKey.get(`${day.date}:${trimmedName}`) : undefined;
           const metaParts: string[] = [];
           if (place.stayMinutes !== null) metaParts.push(`停留 ${place.stayMinutes} 分`);
+          if (typeof place.fromAnchorMinutes === 'number') {
+            metaParts.push(`從住宿 ${place.fromAnchorMinutes} 分`);
+          } else if (typeof place.travelMinutes === 'number') {
+            const dropped = firstReadyOnDate && hasManualOnDate;
+            metaParts.push(
+              dropped
+                ? `交通 ${place.travelMinutes} 分（未套用：前有手動景點）`
+                : `交通 ${place.travelMinutes} 分`,
+            );
+          }
+          if (typeof place.toAnchorMinutes === 'number') {
+            metaParts.push(`回住宿 ${place.toAnchorMinutes} 分`);
+          }
           if (place.mustVisit) metaParts.push('★必去');
           if (place.ticketPrice) {
             metaParts.push(`門票 ${place.ticketPrice.amount} ${place.ticketPrice.currency}`);
@@ -3961,6 +3989,24 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       tagSuggestions,
     );
 
+    const coordSearchBox = createCoordinateSearchBox({
+      placeholder: '搜尋景點帶入名稱與座標（例如：淺草寺）',
+      search: (query) => getNominatimClient().search(query),
+      onPick: (result) => {
+        const nameInput = form.querySelector<HTMLInputElement>('[name="name"]');
+        const latInput = form.querySelector<HTMLInputElement>('[name="lat"]');
+        const lngInput = form.querySelector<HTMLInputElement>('[name="lng"]');
+        if (!nameInput || !latInput || !lngInput) return;
+        const picked = applyPlaceSearchPick(
+          { name: nameInput.value, lat: latInput.value, lng: lngInput.value },
+          result,
+        );
+        nameInput.value = picked.name;
+        latInput.value = picked.lat;
+        lngInput.value = picked.lng;
+      },
+    });
+
     const form = el(
       'form',
       {
@@ -4017,6 +4063,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         },
       },
       el('h4', {}, place ? `編輯景點：${place.name}` : `新增景點到「${segment.destinationName}」候選池`),
+      el(
+        'div',
+        { class: 'coord-search-field' },
+        el('span', { class: 'field-label' }, '用 OSM 搜尋景點帶入名稱與座標'),
+        coordSearchBox,
+      ),
       el(
         'div',
         { class: 'grid-2' },
@@ -4125,7 +4177,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const modeSelect = el(
       'select',
       { name: 'dtMode' },
-      ...(['hsr', 'train', 'bus', 'drive', 'other'] as DayTripMode[]).map((mode) =>
+      ...(['hsr', 'train', 'bus', 'metro', 'drive', 'other'] as DayTripMode[]).map((mode) =>
         el('option', { value: mode, selected: mode === currentMode }, DAYTRIP_MODE_LABELS[mode]),
       ),
     );
