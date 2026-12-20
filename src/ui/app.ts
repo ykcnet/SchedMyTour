@@ -3170,6 +3170,17 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const dates = segmentScheduleDates(trip, segment);
     const unassignedCount = segment.places.filter((p) => p.assignedDate === null).length;
     const children: Node[] = [];
+    // 步驟 5 每日清單直接顯示與步驟 8 相同的預估抵達／離開時間（含交通、最早抵達夾住與停留時間）
+    const placeTimes = new Map<string, { arrivalMinutes: number | null; leaveMinutes: number | null }>();
+    for (const day of buildItineraryDays(trip)) {
+      if (day.segment.id !== segment.id) continue;
+      for (const item of day.places) {
+        placeTimes.set(item.place.id, {
+          arrivalMinutes: item.arrivalMinutes,
+          leaveMinutes: item.leaveMinutes,
+        });
+      }
+    }
 
     children.push(
       el(
@@ -3282,7 +3293,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     if (tagFilter) children.push(tagFilter);
     const batchBar = renderBatchTagBar(trip, segment, selectedIds);
     if (batchBar) children.push(batchBar);
-    for (const date of dates) children.push(renderDayBox(trip, segment, date, selectedIds));
+    for (const date of dates) children.push(renderDayBox(trip, segment, date, selectedIds, placeTimes));
     children.push(renderCandidatePool(trip, segment, selectedIds));
 
     return el('article', { class: 'card place-card', dataset: { placeCard: segment.id } }, ...children);
@@ -3583,6 +3594,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     segment: Segment,
     date: string,
     selectedIds: Set<string>,
+    placeTimes: Map<string, { arrivalMinutes: number | null; leaveMinutes: number | null }>,
   ): HTMLElement {
     const dayTrip = segment.dayTrips.find((d) => d.date === date);
     const activeTag = activeTagFor(segment);
@@ -3689,6 +3701,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             : `距${anchor?.isDayTrip ? '中心點' : '住宿'} ${distance.toFixed(2)} km`;
         const stayText =
           typeof place.stayMinutes === 'number' ? `停留 ${place.stayMinutes} 分` : '停留時間未填';
+        const timeInfo = placeTimes.get(place.id);
+        const timeText =
+          timeInfo && timeInfo.arrivalMinutes !== null
+            ? `${formatMinutes(timeInfo.arrivalMinutes)}${
+                timeInfo.leaveMinutes !== null ? `～${formatMinutes(timeInfo.leaveMinutes)}` : ' 起'
+              }（預估）`
+            : '預估時間未定';
         list.append(
           el(
             'li',
@@ -3713,7 +3732,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               el('strong', {}, `${place.order ?? ''}. ${place.name}`),
               place.mustVisit ? el('span', { class: 'tag' }, '★ 必去') : null,
               renderTagChips(place.tags ?? []),
-              el('span', { class: 'meta' }, `${distanceText}・${stayText}`),
+              el('span', { class: 'meta' }, `${timeText}・${distanceText}・${stayText}`),
             ),
             el(
               'div',

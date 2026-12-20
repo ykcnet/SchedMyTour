@@ -252,15 +252,18 @@ export function checkRouteReasonableness(trip: Trip): CheckResult[] {
       const roundTrip = dayTrip && isNonNegativeNumber(dayTrip.roundTripMinutes) ? dayTrip.roundTripMinutes : 0;
       const transitTotal = (summary?.totalMinutes ?? 0) + roundTrip;
 
-      // 1. 當日估計交通時間過高
+      // 1. 當日估計交通時間過高（當日往返日交通時間本來較長，已由 R2 提醒，降級為提醒）
       const threshold = Math.max(C7_TOTAL_MINUTES_ABSOLUTE, maxMinutes * C7_TOTAL_MINUTES_RATIO);
       if (transitTotal > threshold + 1e-9) {
         const pct = Math.round((transitTotal / maxMinutes) * 100);
+        const isDayTrip = dayTrip !== null;
         out.push({
           code: 'C7',
-          severity: 'warning',
+          severity: isDayTrip ? 'info' : 'warning',
           step: 5,
-          message: `${date} 估計市區交通約 ${Math.round(transitTotal)} 分鐘，占每日上限 ${maxMinutes} 分鐘的 ${pct}%（直線粗估、實填優先），偏高，可考慮拆日或調整住宿位置`,
+          message: `${date} 估計市區交通約 ${Math.round(transitTotal)} 分鐘，占每日上限 ${maxMinutes} 分鐘的 ${pct}%（直線粗估、實填優先），${
+            isDayTrip ? '當日往返日交通時間較長，僅提醒' : '偏高，可考慮拆日或調整住宿位置'
+          }`,
           segmentId: seg.id,
           date,
         });

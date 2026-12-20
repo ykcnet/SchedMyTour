@@ -292,6 +292,13 @@
   - 文件：`SchedMyTour-spec-Gemini.md`、`README.md`、`docs/ai-itinerary-prompt.md` 同步。
   - 線上部署：`sw.js` BUILD_ID `0.2.0-63-ba3fc62`。
 
+- [已做] **步驟 5 每日景點顯示預估時間、當日往返日交通過高由警告降級為提醒（2026-12-21，未 commit／部署）**：
+  - 需求：步驟 5 每日景點看不到預估時間，需切到步驟 8 才能確認，調整行程不便；當日往返日交通時間通常較長，希望 C7 交通過高由警告降級為提醒。
+  - `src/ui/app.ts`：`renderPlaceSegmentCard` 以 `buildItineraryDays(trip)` 建立該段景點時間表，傳入 `renderDayBox`；每日景點 meta 改顯示「HH:mm～HH:mm（預估）・距住宿/中心點 X km・停留 N 分」（無法推算顯示「預估時間未定」），與步驟 8 同一估算來源（含交通時間、最早抵達夾住、停留時間），拖曳排序／改停留後即時更新。
+  - `src/check/route.ts` `checkRouteReasonableness`：C7 第 1 項「當日估計交通過高」在該日為當日往返日時 `severity` 由 `warning` 改 `info`，訊息改為「當日往返日交通時間較長，僅提醒」；一般日維持 warning；C7 第 2 項跨區移動原本已略過當日往返日。
+  - 測試：`route.test.ts` 新增「當日往返日估計交通偏高由警告降級為提醒；一般日仍為警告」；`scripts/smoke.mjs` 新增步驟 5 每日景點顯示 `HH:mm～HH:mm（預估）` 檢查；29 files、407 tests passed；`tsc`、`build`、`smoke` 通過。
+  - 文件：`SchedMyTour-spec-Gemini.md`（4.4 步驟 5 預估時間顯示、C7 第 1 項與費用說明）、`README.md` 同步。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。

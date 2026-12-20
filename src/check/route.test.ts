@@ -237,6 +237,28 @@ describe('C7 行程合理性', () => {
     // 該日是當日往返日，即使中心到景點很遠也不報「跨區移動」
     expect(results.some((r) => r.date === '2026-04-02' && r.message.includes('跨區移動'))).toBe(false);
   });
+
+  it('當日往返日估計交通偏高由警告降級為提醒；一般日仍為警告', () => {
+    const normal = chainTrip(LOOP, { lat: 0, lng: 0 });
+    const normalHigh = checkRouteReasonableness(normal).find((r) => r.message.includes('估計市區交通'));
+    expect(normalHigh).toMatchObject({ code: 'C7', severity: 'warning', date: '2026-04-01' });
+
+    const dayTrip = chainTrip(LOOP, { lat: 0, lng: 0 });
+    const seg = dayTrip.segments[0]!;
+    seg.dayTrips.push({
+      id: 'dt1',
+      segmentId: seg.id,
+      date: '2026-04-01',
+      mode: 'train',
+      centerName: '中心站',
+      centerCoord: { lat: 0, lng: 0 },
+      radiusKm: null,
+      roundTripMinutes: 120,
+    });
+    const dayTripHigh = checkRouteReasonableness(dayTrip).find((r) => r.message.includes('估計市區交通'));
+    expect(dayTripHigh).toMatchObject({ code: 'C7', severity: 'info', date: '2026-04-01' });
+    expect(dayTripHigh!.message).toContain('僅提醒');
+  });
 });
 
 describe('suggestOrder 順序最佳化', () => {

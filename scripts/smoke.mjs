@@ -284,6 +284,13 @@ try {
   await page.locator('.pool-item').filter({ hasText: '銀座' }).locator('select').selectOption('2026-04-01');
   await page.waitForSelector('.banner-ok:has-text("已分配到 2026-04-01")');
   await page.locator('.assigned-item').filter({ hasText: '銀座' }).waitFor();
+  const step5PlaceText = await page
+    .locator('[data-day-date="2026-04-01"] .assigned-item')
+    .filter({ hasText: '淺草寺' })
+    .innerText();
+  if (!/\d{2}:\d{2}～\d{2}:\d{2}（預估）/.test(step5PlaceText)) {
+    throw new Error(`步驟 5 每日景點未顯示預估時間：${step5PlaceText}`);
+  }
 
   log('步驟 5：從每日清單點「編輯」會開啟景點表單並捲進畫面；最早抵達時間可儲存');
   {
