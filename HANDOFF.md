@@ -281,6 +281,16 @@
   - `scripts/smoke.mjs`：新增步驟 5 檢查（捲到每日清單點淺草寺「編輯」→ 表單標題為「編輯景點：淺草寺」且 bounding rect 在視窗內 → 取消）；`tsc`、29 files／405 tests、`build`、`smoke` 通過。
   - 線上部署：`sw.js` BUILD_ID `0.2.0-61-9418c3d`。
 
+- [已做] **最早抵達時間保留／前言班機抵達時間解析、城市間交通與住宿輸出附 Google Maps 導航（2026-12-20，未 commit／部署）**：
+  - 背景：使用者以精簡版 AI md（`香港5日行程_SchedMyTour匯入版.md`）重新匯入，檔頭引用「> 2/3 航班 10:10 抵達香港機場…第一天行程由抵港後開始」但景點未寫最早抵達，C9 再報 09:08 早於 10:10；且原本 `earliestArrivalTime` 在新檔未提供時會被重匯清除，手動設定也留不住。
+  - `src/ui/aiItinerary.ts`：`comparePlaceFields`／`applyAiFields` 改為新檔未提供 `earliestArrivalTime`（undefined）時保留既有值、不列「移除」；景點自身 meta／子項目／備註寫明者仍覆蓋。解析前言引用行（`>`）的「航班／班機 HH:mm 抵達…機場／港口」作為首日首景點最早抵達時間（景點自身指定者優先，第二階段備註解析後才套用）。
+  - `src/ui/itinerary.ts`：新增 `googleMapsQueryUrl(query)` 供無座標地點（機場／港口／車站）以文字查 Google Maps。
+  - 輸出 Google Maps 導航：`src/export/markdown.ts` 城市間交通加「Google Maps 導航（出發）／（抵達）」（`originStation`／`destinationStation` 優先，否則城市名），住宿改標「Google Maps 導航」；`src/export/ics.ts` 城市間交通事件加 `URL`（抵達地）與 `DESCRIPTION` 出發地／抵達地連結，住宿與景點事件加 `URL` 與 `DESCRIPTION` Google Maps 導航；`src/ui/app.ts` 步驟 8 總覽／列印的城市間交通列加出發／抵達 Google Maps 導航連結、住宿連結文字改「Google Maps 導航」。
+  - 測試：`aiItinerary.test.ts`（前言班機 10:10 fallback、景點自身指定優先、前言日期不符／回程句略過、重匯未提供保留）、`itinerary.test.ts`、`markdown.test.ts`、`ics.test.ts`；`scripts/smoke.mjs` 加「編輯景點最早抵達時間 11:30 儲存後重開仍保留、清除後重開為空、取消」與步驟 8 總覽／ICS（展開折行後）／Markdown 連結檢查；29 files、406 tests passed；`tsc`、`build`、`smoke` 通過。
+  - critic 審查後修正：前言班機 fallback 移除過寬的「時間＋抵達＋機場」規則，只認同句含航班／班機／飛機者；逐句比對日期與首日（不符跳過）並略過回程／返程句；`earliestArrivalFromText` 移除 lookbehind 改前綴檢查（Safari 舊版相容）；步驟 8 總覽連結補空白 query 防護；smoke 補清除後重開檢查。
+  - 使用者現有行程：需重新匯入同一份精簡版 md（或到蓮香樓編輯把最早抵達時間設為實際可抵達時間）；新檔未指定時會帶入前言航班抵達 10:10，手動改成 11:30 後再重匯也不會被清掉。
+  - 文件：`SchedMyTour-spec-Gemini.md`、`README.md`、`docs/ai-itinerary-prompt.md` 同步。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。

@@ -165,16 +165,23 @@ function normalizeEarliestTime(raw: string): string | null {
  * 「10:00 後上行方向運行」「09:08 預估」「18:00 前抵達機場」。
  */
 function earliestArrivalFromText(text: string): string | null {
-  for (const re of [
-    /(\d{1,2}:\d{2})\s*(?:以後|之後|後)\s*(?:才|再)?\s*(?:抵達|到達)/g,
-    /(?:最早|最快)\s*(?:抵達|到達)(?:時間)?\s*[:：]?\s*(\d{1,2}:\d{2})/g,
-    /(?<!預估|估計|預計)(?:抵達|到達)(?:時間)?\s*[:：]\s*(\d{1,2}:\d{2})/g,
-  ]) {
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) {
-      const value = normalizeEarliestTime(m[1]!);
-      if (value !== null) return value;
-    }
+  let m: RegExpExecArray | null;
+  const afterRe = /(\d{1,2}:\d{2})\s*(?:以後|之後|後)\s*(?:才|再)?\s*(?:抵達|到達)/g;
+  while ((m = afterRe.exec(text)) !== null) {
+    const value = normalizeEarliestTime(m[1]!);
+    if (value !== null) return value;
+  }
+  const earliestRe = /(?:最早|最快)\s*(?:抵達|到達)(?:時間)?\s*[:：]?\s*(\d{1,2}:\d{2})/g;
+  while ((m = earliestRe.exec(text)) !== null) {
+    const value = normalizeEarliestTime(m[1]!);
+    if (value !== null) return value;
+  }
+  const labelRe = /(?:抵達|到達)(?:時間)?\s*[:：]\s*(\d{1,2}:\d{2})/g;
+  while ((m = labelRe.exec(text)) !== null) {
+    const before = text.slice(Math.max(0, m.index - 2), m.index);
+    if (before === '預估' || before === '估計' || before === '預計') continue;
+    const value = normalizeEarliestTime(m[1]!);
+    if (value !== null) return value;
   }
   return null;
 }
@@ -270,6 +277,8 @@ export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
   const days: AiDayPlan[] = [];
   const warnings: string[] = [];
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const preamble: string[] = [];
+  let sawDateHeading = false;
   let currentDay: AiDayPlan | null = null;
   let currentPlace: AiPlacePlan | null = null;
 
@@ -298,6 +307,7 @@ export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
           .replace(/[\s\-—–:：]+$/, '')
           .trim();
         currentDay = { date, title, places: [] };
+        sawDateHeading = true;
         days.push(currentDay);
         currentPlace = null;
         return;
@@ -308,6 +318,7 @@ export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
     }
 
     if (!currentDay) {
+      if (!sawDateHeading && line.startsWith('>')) preamble.push(line.replace(/^>\s?/, ''));
       if (!line.startsWith('>') && line !== '---' && line !== '***' && !/^#{1,6}\s/.test(line)) {
         warnings.push(`第 ${lineNo} 行不在任何日期標題下，已略過：${line}`);
       }
@@ -397,6 +408,41 @@ export function parseAiItineraryMarkdown(text: string): ParsedAiItinerary {
         }
       }
     });
+  }
+
+  // 前言引用（>）若有班機抵達時間，且首日首景點未另指定最早抵達時間，作為最早抵達時間
+  // （例：「> 2/3 航班 10:10 抵達香港機場…第一天行程由抵港後開始」→ 首景點最早抵達 10:10）；景點自身寫明者優先
+  // 只認句子內同時有「航班／班機／飛機」的抵達時間；句中有回程／返程或日期與首日不符則略過
+  if (days.length > 0 && days[0]!.places.length > 0 && preamble.length > 0) {
+    const firstDay = days[0]!;
+    const firstPlace = firstDay.places[0]!;
+    if (firstPlace.earliestArrivalTime === undefined) {
+      const [firstYear, firstMonth, firstDayOfMonth] = firstDay.date.split('-').map(Number);
+      let flightTime: string | null = null;
+      for (const line of preamble) {
+        for (const sentence of line.split('。')) {
+          if (flightTime !== null) break;
+          if (/回程|返程/.test(sentence)) continue;
+          const fullDate = /(\d{4})-(\d{1,2})-(\d{1,2})/.exec(sentence);
+          const slashDate = fullDate ? null : /(?:^|\D)(\d{1,2})\/(\d{1,2})(?!\d)/.exec(sentence);
+          const zhDate = fullDate || slashDate ? null : /(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(sentence);
+          if (fullDate || slashDate || zhDate) {
+            const [year, month, day] = fullDate
+              ? [Number(fullDate[1]), Number(fullDate[2]), Number(fullDate[3])]
+              : slashDate
+                ? [firstYear, Number(slashDate[1]), Number(slashDate[2])]
+                : [firstYear, Number(zhDate![1]), Number(zhDate![2])];
+            if (year !== firstYear || month !== firstMonth || day !== firstDayOfMonth) continue;
+          }
+          const m = /(?:航班|班機|飛機)[^。\n；;]*?(\d{1,2}:\d{2})\s*(?:抵達|到達)/.exec(sentence);
+          if (m) {
+            const value = normalizeEarliestTime(m[1]!);
+            if (value !== null) flightTime = value;
+          }
+        }
+      }
+      if (flightTime !== null) firstPlace.earliestArrivalTime = flightTime;
+    }
   }
 
   return { days, warnings };
@@ -515,15 +561,12 @@ function comparePlaceFields(oldPlace: Place, newPlace: ResolvedAiPlace): string[
     }
   }
 
-  const oldEarliest = oldPlace.earliestArrivalTime ?? null;
-  const newEarliest = newPlace.earliestArrivalTime ?? null;
-  if (oldEarliest !== newEarliest) {
-    if (oldEarliest !== null && newEarliest !== null) {
-      summary.push(`最早抵達 ${oldEarliest}→${newEarliest}`);
-    } else if (newEarliest !== null) {
-      summary.push(`最早抵達 新增 ${newEarliest}`);
-    } else {
-      summary.push('最早抵達 移除');
+  // 最早抵達時間視為可手動調整欄位：新檔未提供（undefined）時不覆蓋，也不列「移除」
+  const newEarliest = newPlace.earliestArrivalTime;
+  if (newEarliest !== undefined) {
+    const oldEarliest = oldPlace.earliestArrivalTime ?? null;
+    if (oldEarliest !== newEarliest) {
+      summary.push(oldEarliest === null ? `最早抵達 新增 ${newEarliest}` : `最早抵達 ${oldEarliest}→${newEarliest}`);
     }
   }
 
@@ -544,7 +587,9 @@ function applyAiFields(target: Place, newPlace: ResolvedAiPlace): void {
   target.mustVisit = newPlace.mustVisit;
   target.ticketPrice = newPlace.ticketPrice ? { ...newPlace.ticketPrice } : null;
   target.notes = newPlace.notes ?? '';
-  target.earliestArrivalTime = newPlace.earliestArrivalTime ?? null;
+  if (newPlace.earliestArrivalTime !== undefined) {
+    target.earliestArrivalTime = newPlace.earliestArrivalTime;
+  }
   target.tags = normalizeTags(newPlace.tags ?? []);
   target.source = 'ai-import';
 }

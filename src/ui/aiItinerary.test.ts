@@ -249,6 +249,50 @@ describe('AI 行程 Markdown 解析（固定模板）', () => {
     expect(a!.earliestArrivalTime).toBe('10:30');
     expect(b!.earliestArrivalTime).toBe('11:45');
   });
+
+  it('前言引用有班機抵達時間：套用首日首景點最早抵達；景點自身指定者優先', () => {
+    const header = '> 2/3 航班 10:10 抵達香港機場。預留入境、領取行李及前往酒店寄放行李時間；第一天行程由抵港後開始，不安排上午景點。';
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '# 香港行程',
+        '',
+        header,
+        '',
+        '## 2027-02-03（三）香港：抵港',
+        '1. 蓮香樓 中環 香港（停留 75 分）',
+        '2. 文武廟 上環 香港（停留 45 分）',
+        '## 2027-02-04（四）深圳',
+        '1. 華強電子世界 華強北 深圳（停留 90 分）',
+      ].join('\n'),
+    );
+    expect(parsed.days[0]!.places[0]!.earliestArrivalTime).toBe('10:10');
+    expect(parsed.days[0]!.places[1]!.earliestArrivalTime).toBeUndefined();
+    expect(parsed.days[1]!.places[0]!.earliestArrivalTime).toBeUndefined();
+
+    const explicit = parseAiItineraryMarkdown(
+      [header, '', '## 2027-02-03（三）香港', '1. 蓮香樓 中環 香港（停留 75 分，最早抵達 11:30）'].join('\n'),
+    );
+    expect(explicit.days[0]!.places[0]!.earliestArrivalTime).toBe('11:30');
+
+    // 前言日期與首日不符（如回程航班）或非首日日期時，不套用
+    const mismatch = parseAiItineraryMarkdown(
+      [
+        '> 2/6 航班 08:00 抵達大阪機場。2/3 航班 10:10 抵達香港機場。',
+        '## 2027-02-03（三）香港',
+        '1. 蓮香樓 中環 香港（停留 75 分）',
+      ].join('\n'),
+    );
+    expect(mismatch.days[0]!.places[0]!.earliestArrivalTime).toBe('10:10');
+
+    const noMatchDate = parseAiItineraryMarkdown(
+      [
+        '> 2/7 回程航班 08:00 抵達桃園機場。',
+        '## 2027-02-03（三）香港',
+        '1. 蓮香樓 中環 香港（停留 75 分）',
+      ].join('\n'),
+    );
+    expect(noMatchDate.days[0]!.places[0]!.earliestArrivalTime).toBeUndefined();
+  });
 });
 
 describe('AI 行程對應段與匯入', () => {
@@ -859,7 +903,7 @@ describe('AI 行程重新匯入差異與取代舊版', () => {
     expect(tokyo.actualTravelToNextMinutes).toBeNull();
   });
 
-  it('最早抵達時間：首次匯入寫入、重匯相同不變、只改最早抵達列更新、移除清除', () => {
+  it('最早抵達時間：首次匯入寫入、重匯相同不變、只改最早抵達列更新、新檔未提供時保留', () => {
     const trip = makeTrip();
     const days1 = resolvedDays(trip, [
       { date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 60, earliestArrivalTime: '11:30' }] },
@@ -891,9 +935,9 @@ describe('AI 行程重新匯入差異與取代舊版', () => {
       { date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 60 }] },
     ]);
     const fourth = applyAiItineraryImport(third.trip, days3, { now: new Date('2026-08-01T00:00:00Z') });
-    expect(fourth.updated).toBe(1);
-    expect(find(fourth.trip, '淺草寺').earliestArrivalTime).toBeNull();
-    const removed = fourth.changes.find((c) => c.kind === 'updated')!;
-    expect(removed.summary).toEqual(['最早抵達 移除']);
+    expect(fourth.updated).toBe(0);
+    expect(fourth.unchanged).toBe(1);
+    expect(find(fourth.trip, '淺草寺').earliestArrivalTime).toBe('12:00');
+    expect(fourth.trip.updatedAt).toBe(third.trip.updatedAt);
   });
 });

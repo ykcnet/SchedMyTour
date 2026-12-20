@@ -33,6 +33,11 @@ export function googleMapsPlaceUrl(coord: Coord): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${coord.lat},${coord.lng}`)}`;
 }
 
+/** 以文字查詢（機場、港口、車站等沒有座標的地點）開啟 Google Maps */
+export function googleMapsQueryUrl(query: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
 /**
  * 建立步驟 8 離線每日行程檢視的資料模型：
  * 每日景點順序、預估抵達／離開時間、市區交通路段與當晚住宿。

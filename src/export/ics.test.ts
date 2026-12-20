@@ -35,6 +35,11 @@ describe('ICS 行事曆檔輸出', () => {
     expect(outboundBlock).toContain('DTSTART:20260331T210000Z');
     expect(outboundBlock).toContain('DTEND:20260331T230000Z');
     expect(outboundBlock).toContain('SUMMARY:交通：台北 → 東京（飛機）');
+    const outboundOriginUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('台北')}`;
+    const outboundDestUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('東京')}`;
+    expect(outboundBlock).toContain(`URL:${outboundDestUrl}`);
+    expect(outboundBlock).toContain(`出發地 Google Maps 導航：${outboundOriginUrl}`);
+    expect(outboundBlock).toContain(`抵達地 Google Maps 導航：${outboundDestUrl}`);
     expect(outboundBlock).toContain('BEGIN:VALARM');
     expect(outboundBlock).toContain('TRIGGER:-PT30M');
 
@@ -68,6 +73,9 @@ describe('ICS 行事曆檔輸出', () => {
     expect(block).toContain('LOCATION:東京都千代田區');
     expect(block).toContain('電話：03-0000-0000');
     expect(block).toContain('訂位代號：CONF-1');
+    const lodgingMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('35.6812,139.7671')}`;
+    expect(block).toContain(`URL:${lodgingMapsUrl}`);
+    expect(block).toContain(`Google Maps 導航：${lodgingMapsUrl}`);
   });
 
   it('每日景點依預估時間輸出事件、附提醒與 Google 連結所需的座標描述', () => {
@@ -80,6 +88,9 @@ describe('ICS 行事曆檔輸出', () => {
     expect(block).toContain('DTSTART:20260401T000000Z');
     expect(block).toContain('DTEND:20260401T020000Z');
     expect(block).toContain('SUMMARY:景點：東京站');
+    expect(block).toContain(
+      `URL:https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('35.6812,139.7671')}`,
+    );
     expect(block).toContain('BEGIN:VALARM');
   });
 

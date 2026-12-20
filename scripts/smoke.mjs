@@ -285,12 +285,12 @@ try {
   await page.waitForSelector('.banner-ok:has-text("已分配到 2026-04-01")');
   await page.locator('.assigned-item').filter({ hasText: '銀座' }).waitFor();
 
-  log('步驟 5：從每日清單點「編輯」會開啟景點表單並捲進畫面');
+  log('步驟 5：從每日清單點「編輯」會開啟景點表單並捲進畫面；最早抵達時間可儲存');
   {
     const editItem = page.locator('.assigned-item').filter({ hasText: '淺草寺' });
     await editItem.evaluate((node) => node.scrollIntoView({ block: 'center' }));
     await editItem.getByRole('button', { name: '編輯', exact: true }).click();
-    const editForm = page.locator('[data-place-form]');
+    let editForm = page.locator('[data-place-form]');
     await editForm.waitFor();
     const heading = await editForm.locator('h4').textContent();
     if (!heading || !heading.includes('編輯景點：淺草寺')) {
@@ -301,6 +301,22 @@ try {
       return r.bottom > 0 && r.top < window.innerHeight;
     });
     if (!inView) throw new Error('點擊編輯後表單未捲入畫面');
+    await editForm.locator('input[name="earliestArrivalTime"]').fill('11:30');
+    await editForm.getByRole('button', { name: '儲存變更' }).click();
+    await page.waitForSelector('.banner-ok:has-text("已更新景點「淺草寺」")');
+    await editItem.getByRole('button', { name: '編輯', exact: true }).click();
+    editForm = page.locator('[data-place-form]');
+    await editForm.waitFor();
+    const savedEarliest = await editForm.locator('input[name="earliestArrivalTime"]').inputValue();
+    if (savedEarliest !== '11:30') throw new Error(`最早抵達時間未儲存：${savedEarliest}`);
+    await editForm.locator('input[name="earliestArrivalTime"]').fill('');
+    await editForm.getByRole('button', { name: '儲存變更' }).click();
+    await page.waitForSelector('.banner-ok:has-text("已更新景點「淺草寺」")');
+    await editItem.getByRole('button', { name: '編輯', exact: true }).click();
+    editForm = page.locator('[data-place-form]');
+    await editForm.waitFor();
+    const clearedEarliest = await editForm.locator('input[name="earliestArrivalTime"]').inputValue();
+    if (clearedEarliest !== '') throw new Error(`最早抵達時間未清除：${clearedEarliest}`);
     await editForm.getByRole('button', { name: '取消' }).click();
   }
 
@@ -461,6 +477,9 @@ try {
   await page.waitForSelector('h2:has-text("東京五日")');
   await page.locator('.overview-card').waitFor();
   await page.locator('.overview-card .place-tags .tag').filter({ hasText: '美食' }).first().waitFor();
+  await page.locator('.overview-card a').filter({ hasText: /^出發（.+/ }).first().waitFor();
+  await page.locator('.overview-card a').filter({ hasText: /^抵達（.+/ }).first().waitFor();
+  await page.locator('.overview-card .itinerary-lodging a:has-text("Google Maps 導航")').first().waitFor();
 
   log('步驟 8：總覽標籤篩選（美食）');
   await page.locator('.overview-tag-filter').getByRole('button', { name: '美食 2' }).click();
@@ -492,8 +511,16 @@ try {
     page.getByRole('button', { name: '下載 ICS' }).click(),
   ]);
   const icsText = readFileSync(await icsDownload.path(), 'utf8');
+  const icsUnfolded = icsText.replace(/\r\n /g, '');
   if (!icsText.startsWith('BEGIN:VCALENDAR') || !icsText.includes('SUMMARY:景點：淺草寺')) {
     throw new Error('ICS 內容不正確');
+  }
+  if (
+    !icsUnfolded.includes('出發地 Google Maps 導航：https://www.google.com/maps/search/?api=1&query=') ||
+    !icsUnfolded.includes('抵達地 Google Maps 導航：https://www.google.com/maps/search/?api=1&query=') ||
+    !icsUnfolded.includes('URL:https://www.google.com/maps/search/?api=1&query=')
+  ) {
+    throw new Error('ICS 內容未包含城市間交通／住宿／景點 Google Maps 連結');
   }
   if (icsDownload.suggestedFilename() !== '東京五日.ics') {
     throw new Error(`ICS 檔名不正確：${icsDownload.suggestedFilename()}`);
@@ -508,6 +535,13 @@ try {
   }
   if (!mdText.includes('- 標籤：美食')) {
     throw new Error('Markdown 內容未包含景點標籤');
+  }
+  if (
+    !mdText.includes('- Google Maps 導航（出發）：https://www.google.com/maps/search/?api=1&query=') ||
+    !mdText.includes('- Google Maps 導航（抵達）：https://www.google.com/maps/search/?api=1&query=') ||
+    !mdText.includes('- Google Maps 導航：https://www.google.com/maps/search/?api=1&query=')
+  ) {
+    throw new Error('Markdown 內容未包含城市間交通／住宿 Google Maps 導航連結');
   }
 
   log('重新整理後資料仍在（IndexedDB）');

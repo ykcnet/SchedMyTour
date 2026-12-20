@@ -7,7 +7,7 @@ import {
   localDateTimeToUtc,
 } from '../model/dates';
 import type { LocalDate, Trip } from '../model/types';
-import { buildItineraryDays, type ItineraryDay } from '../ui/itinerary';
+import { buildItineraryDays, googleMapsPlaceUrl, googleMapsQueryUrl, type ItineraryDay } from '../ui/itinerary';
 
 const CRLF = '\r\n';
 
@@ -120,6 +120,12 @@ function transferEvents(trip: Trip, dtstamp: string): IcsEvent[] {
     if (transfer.price) descriptionParts.push(`價格：${transfer.price.amount} ${transfer.price.currency}`);
     if (transfer.bookingRef) descriptionParts.push(`訂位代號：${transfer.bookingRef}`);
     if (transfer.notes) descriptionParts.push(transfer.notes);
+    const originQuery = (transfer.originStation || transfer.originName).trim();
+    const destinationQuery = (transfer.destinationStation || transfer.destinationName).trim();
+    const originMapsUrl = originQuery !== '' ? googleMapsQueryUrl(originQuery) : '';
+    const destinationMapsUrl = destinationQuery !== '' ? googleMapsQueryUrl(destinationQuery) : '';
+    if (originMapsUrl !== '') descriptionParts.push(`出發地 Google Maps 導航：${originMapsUrl}`);
+    if (destinationMapsUrl !== '') descriptionParts.push(`抵達地 Google Maps 導航：${destinationMapsUrl}`);
 
     const lines: string[] = [
       'BEGIN:VEVENT',
@@ -131,6 +137,7 @@ function transferEvents(trip: Trip, dtstamp: string): IcsEvent[] {
     ];
     const location = [transfer.originStation, transfer.destinationStation].filter(Boolean).join(' → ');
     if (location !== '') lines.push(`LOCATION:${escapeIcsText(location)}`);
+    if (destinationMapsUrl !== '') lines.push(`URL:${destinationMapsUrl}`);
     if (descriptionParts.length > 0) {
       lines.push(`DESCRIPTION:${escapeIcsText(`${NODE_LABELS[transfer.nodeType] ?? ''}\n${descriptionParts.join('\n')}`)}`);
     }
@@ -155,6 +162,8 @@ function lodgingEvents(trip: Trip, dtstamp: string): IcsEvent[] {
     if (lodging.phone) descriptionParts.push(`電話：${lodging.phone}`);
     if (lodging.confirmationCode) descriptionParts.push(`訂位代號：${lodging.confirmationCode}`);
     if (lodging.notes) descriptionParts.push(lodging.notes);
+    const lodgingMapsUrl = googleMapsPlaceUrl(lodging.coord);
+    descriptionParts.push(`Google Maps 導航：${lodgingMapsUrl}`);
 
     const lines: string[] = [
       'BEGIN:VEVENT',
@@ -167,7 +176,11 @@ function lodgingEvents(trip: Trip, dtstamp: string): IcsEvent[] {
     if (lodging.address || lodging.name) {
       lines.push(`LOCATION:${escapeIcsText(lodging.address || lodging.name)}`);
     }
-    lines.push(`DESCRIPTION:${escapeIcsText(descriptionParts.join('\n'))}`, 'END:VEVENT');
+    lines.push(
+      `URL:${lodgingMapsUrl}`,
+      `DESCRIPTION:${escapeIcsText(descriptionParts.join('\n'))}`,
+      'END:VEVENT',
+    );
     events.push({ sortKey, lines });
   }
   return events;
@@ -200,6 +213,8 @@ function placeEventsForDay(trip: Trip, day: ItineraryDay, dtstamp: string): IcsE
       descriptionParts.push(`門票（每人）：${place.ticketPrice.amount} ${place.ticketPrice.currency}`);
     }
     if (place.notes) descriptionParts.push(place.notes);
+    const placeMapsUrl = googleMapsPlaceUrl(place.coord);
+    descriptionParts.push(`Google Maps 導航：${placeMapsUrl}`);
 
     const lines: string[] = [
       'BEGIN:VEVENT',
@@ -209,6 +224,7 @@ function placeEventsForDay(trip: Trip, day: ItineraryDay, dtstamp: string): IcsE
       `DTEND:${formatUtc(endUtc)}`,
       `SUMMARY:${escapeIcsText(`景點：${place.name}`)}`,
       `LOCATION:${escapeIcsText(place.name)}`,
+      `URL:${placeMapsUrl}`,
       `DESCRIPTION:${escapeIcsText(descriptionParts.join('\n'))}`,
       ...alarmLines(escapeIcsText('景點提醒')),
       'END:VEVENT',

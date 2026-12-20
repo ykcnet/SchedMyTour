@@ -93,7 +93,7 @@ import {
   type ParsedImport,
   type ParsedPlace,
 } from './importPlaces';
-import { buildItineraryDays, googleMapsPlaceUrl } from './itinerary';
+import { buildItineraryDays, googleMapsPlaceUrl, googleMapsQueryUrl } from './itinerary';
 import {
   buildLodgingUpdate,
   pricingModeOf,
@@ -4536,6 +4536,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         }
         if (transfer.price) bits.push(`${transfer.price.amount} ${transfer.price.currency}`);
         if (transfer.bookingRef) bits.push(`訂位代號 ${transfer.bookingRef}`);
+        const originQuery = (transfer.originStation || transfer.originName).trim();
+        const destinationQuery = (transfer.destinationStation || transfer.destinationName).trim();
         transferList.append(
           el(
             'li',
@@ -4543,6 +4545,42 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             el('strong', {}, title),
             el('div', { class: 'meta' }, bits.join('・')),
             transfer.notes ? el('div', { class: 'meta' }, `備註：${transfer.notes}`) : null,
+            el(
+              'div',
+              { class: 'meta' },
+              'Google Maps 導航：',
+              ...(originQuery !== '' && destinationQuery !== ''
+                ? [
+                    el(
+                      'a',
+                      { href: googleMapsQueryUrl(originQuery), target: '_blank', rel: 'noopener noreferrer' },
+                      `出發（${originQuery}）`,
+                    ),
+                    '・',
+                    el(
+                      'a',
+                      { href: googleMapsQueryUrl(destinationQuery), target: '_blank', rel: 'noopener noreferrer' },
+                      `抵達（${destinationQuery}）`,
+                    ),
+                  ]
+                : originQuery !== ''
+                  ? [
+                      el(
+                        'a',
+                        { href: googleMapsQueryUrl(originQuery), target: '_blank', rel: 'noopener noreferrer' },
+                        `出發（${originQuery}）`,
+                      ),
+                    ]
+                  : destinationQuery !== ''
+                    ? [
+                        el(
+                          'a',
+                          { href: googleMapsQueryUrl(destinationQuery), target: '_blank', rel: 'noopener noreferrer' },
+                          `抵達（${destinationQuery}）`,
+                        ),
+                      ]
+                    : []),
+            ),
           ),
         );
       }
@@ -4716,7 +4754,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             el(
               'a',
               { href: googleMapsPlaceUrl(lodging.coord), target: '_blank', rel: 'noopener noreferrer' },
-              'Google Maps',
+              'Google Maps 導航',
             ),
           ),
         );

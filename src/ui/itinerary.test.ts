@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMinutes } from '../model/dates';
 import { createDayTrip, createPlace } from '../model/factories';
 import { makeTrip } from '../test/fixtures';
-import { buildItineraryDays, googleMapsPlaceUrl } from './itinerary';
+import { buildItineraryDays, googleMapsPlaceUrl, googleMapsQueryUrl } from './itinerary';
 
 describe('步驟 8 每日行程模型', () => {
   it('依段與排程日展開，並以 dayStartTime 累加交通與停留時間', () => {
@@ -101,6 +101,9 @@ describe('步驟 8 每日行程模型', () => {
   it('googleMapsPlaceUrl 以座標產生搜尋連結', () => {
     expect(googleMapsPlaceUrl({ lat: 35.6812, lng: 139.7671 })).toBe(
       `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('35.6812,139.7671')}`,
+    );
+    expect(googleMapsQueryUrl('桃園國際機場')).toBe(
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('桃園國際機場')}`,
     );
   });
 

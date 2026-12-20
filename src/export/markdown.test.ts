@@ -19,6 +19,12 @@ describe('Markdown 行程檔輸出', () => {
     expect(md).toContain('## 城市間交通');
     expect(md).toContain('### 去程：台北 → 東京');
     expect(md).toContain('- 交通方式：飛機');
+    expect(md).toContain(
+      `- Google Maps 導航（出發）：https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('台北')}`,
+    );
+    expect(md).toContain(
+      `- Google Maps 導航（抵達）：https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('東京')}`,
+    );
     expect(md).toContain('- 出發：2026-04-01 05:00（Asia/Taipei）');
     expect(md).toContain('- 抵達：2026-04-01 08:00（Asia/Tokyo）');
 
@@ -53,6 +59,9 @@ describe('Markdown 行程檔輸出', () => {
     expect(md).toContain('- 電話：03-0000-0000');
     expect(md).toContain('- 訂位代號：CONF-1');
     expect(md).toContain('- 備註：含早餐');
+    expect(md).toContain(
+      `- Google Maps 導航：https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('35.6812,139.7671')}`,
+    );
     expect(md).toContain('- 門票（每人）：500 JPY');
     expect(md).toContain('- 標籤：寺廟、美食');
     expect(md).toContain('- 開放時間：wed 09:00-21:00（最後入場 20:00）');
