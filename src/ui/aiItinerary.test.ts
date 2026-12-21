@@ -293,6 +293,29 @@ describe('AI 行程 Markdown 解析（固定模板）', () => {
     );
     expect(noMatchDate.days[0]!.places[0]!.earliestArrivalTime).toBeUndefined();
   });
+  it('交通路線子項目：保留路線文字在備註並解析時間（含港鐵、回住宿路線）', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）東京',
+        '1. 淺草寺 東京（停留 90 分）',
+        '  - 交通：從住宿步行約 15 分鐘；路線：經雷門通り',
+        '2. 東京晴空塔 東京（停留 60 分）',
+        '  - 交通：從淺草寺搭地鐵約 8 分鐘；路線：淺草站 → 押上站',
+        '3. 上野公園 東京（停留 60 分）',
+        '  - 交通：從東京晴空塔搭港鐵約 12 分鐘；路線：押上站 → 上野站',
+        '  - 交通：回住宿搭地鐵約 20 分鐘；路線：上野站 → 飯店',
+      ].join('\n'),
+    );
+    const [a, b, c] = parsed.days[0]!.places;
+    expect(a).toMatchObject({ name: '淺草寺 東京', fromAnchorMinutes: 15 });
+    expect(a!.notes).toContain('路線：經雷門通り');
+    expect(b).toMatchObject({ name: '東京晴空塔 東京', travelMinutes: 8 });
+    expect(b!.notes).toContain('路線：淺草站 → 押上站');
+    expect(c).toMatchObject({ name: '上野公園 東京', travelMinutes: 12, toAnchorMinutes: 20 });
+    expect(c!.notes).toContain('路線：押上站 → 上野站');
+    expect(c!.notes).toContain('路線：上野站 → 飯店');
+    expect(parsed.warnings).toEqual([]);
+  });
 });
 
 describe('AI 行程對應段與匯入', () => {

@@ -320,6 +320,13 @@
   - 線上部署：`sw.js` BUILD_ID `0.2.0-69-f7ceea3`。
   - Android 實機驗證（無線偵錯 `192.168.1.104:42857`，WebAPK `v0.2.0 #69`）：步驟 2 出現「導航系統」select，預設 `google`，選項 Google Maps／高德地圖／百度地圖；未改動使用者行程設定。
 
+- [已做] **AI 行程提示詞新增交通路線格式、解析保留路線文字（2026-12-22，未 commit／部署）**：
+  - `docs/ai-itinerary-prompt.md`：規則 5 新增 `- 交通：從<住宿或上一個景點名稱>搭<交通方式>約 N 分鐘；路線：<線路／站名／出口／步行指引>` 格式與回住宿寫法；規則 4 補 `交通 15 分`；規則 7／9 與範例輸出同步（範例含住宿→景點、景點→景點、景點→住宿路線）。
+  - `src/ui/aiItinerary.ts`：交通方式關鍵字加入港鐵／輕鐵／電車／渡輪／船；`- 交通：...；路線：...` 因整段備註保留（parseTravelPart 不吞整段）並在第二階段以分號切段解析時間，路線文字保留在景點備註；補測試（住宿步行 15 分＋路線、地鐵 8 分＋路線、港鐵 12 分＋路線、回住宿地鐵 20 分＋路線）。
+  - `src/ui/app.ts`：AI 匯入模板與格式說明加入交通路線範例與寫法。
+  - 文件：`SchedMyTour-spec-Gemini.md`（AI 匯入交通路線格式與保留規則）、`README.md` 同步。
+  - 測試：30 files、417 tests passed；`tsc`、`build`、`smoke` 通過。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。
