@@ -323,4 +323,15 @@ describe('JSON 匯入驗證', () => {
     trip.transfers[1]!.mode = 'metro';
     expect(errorsOf(exportOf(trip))).toEqual([]);
   });
+
+  it('導航系統只接受 google／amap／baidu，未設定視為 google', () => {
+    for (const provider of ['google', 'amap', 'baidu'] as const) {
+      const trip = makeTrip();
+      trip.navigationProvider = provider;
+      expect(errorsOf(exportOf(trip))).toEqual([]);
+    }
+    const invalid = makeTrip();
+    (invalid as { navigationProvider?: string }).navigationProvider = 'here';
+    expect(errorsOf(exportOf(invalid)).join('\n')).toContain('必須是 google、amap 或 baidu');
+  });
 });

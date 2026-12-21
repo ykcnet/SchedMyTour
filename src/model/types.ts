@@ -17,6 +17,8 @@ export interface Money {
 
 export type TransferMode = 'plane' | 'hsr' | 'train' | 'bus' | 'metro' | 'other';
 export type DayTripMode = 'hsr' | 'train' | 'bus' | 'metro' | 'drive' | 'other';
+/** 導航連結使用的系統；未設定視為 google */
+export type NavigationProvider = 'google' | 'amap' | 'baidu';
 export type NodeType = 'outbound' | 'inter-segment' | 'inbound' | 'manual';
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
@@ -152,6 +154,8 @@ export interface Trip {
   totalBudget?: number | null;
   dailyMaxMinutes?: number | null;
   dayStartTime?: LocalTime;
+  /** 導航系統（景點、市區交通、住宿、城市間交通與 Markdown／ICS 匯出共用）；未設定＝google */
+  navigationProvider?: NavigationProvider;
   segments: Segment[];
   transfers: Transfer[];
 }

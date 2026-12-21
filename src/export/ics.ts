@@ -7,7 +7,16 @@ import {
   localDateTimeToUtc,
 } from '../model/dates';
 import type { LocalDate, Trip } from '../model/types';
-import { buildItineraryDays, googleMapsPlaceUrl, googleMapsQueryUrl, type ItineraryDay } from '../ui/itinerary';
+import {
+  buildItineraryDays,
+  type ItineraryDay,
+} from '../ui/itinerary';
+import {
+  navigationCoordUrl,
+  navigationProviderLabel,
+  navigationQueryUrl,
+  normalizeNavigationProvider,
+} from '../ui/navigation';
 
 const CRLF = '\r\n';
 
@@ -98,6 +107,8 @@ function alarmLines(text: string): string[] {
 
 function transferEvents(trip: Trip, dtstamp: string): IcsEvent[] {
   const events: IcsEvent[] = [];
+  const provider = normalizeNavigationProvider(trip.navigationProvider);
+  const navLabel = navigationProviderLabel(provider);
   for (const transfer of trip.transfers) {
     if (!transfer.mode || !transfer.departure || !transfer.arrival) continue;
     if (!isValidLocalDateTime(transfer.departure) || !isValidLocalDateTime(transfer.arrival)) continue;
@@ -122,10 +133,10 @@ function transferEvents(trip: Trip, dtstamp: string): IcsEvent[] {
     if (transfer.notes) descriptionParts.push(transfer.notes);
     const originQuery = (transfer.originStation || transfer.originName).trim();
     const destinationQuery = (transfer.destinationStation || transfer.destinationName).trim();
-    const originMapsUrl = originQuery !== '' ? googleMapsQueryUrl(originQuery) : '';
-    const destinationMapsUrl = destinationQuery !== '' ? googleMapsQueryUrl(destinationQuery) : '';
-    if (originMapsUrl !== '') descriptionParts.push(`出發地 Google Maps 導航：${originMapsUrl}`);
-    if (destinationMapsUrl !== '') descriptionParts.push(`抵達地 Google Maps 導航：${destinationMapsUrl}`);
+    const originMapsUrl = originQuery !== '' ? navigationQueryUrl(provider, originQuery) : '';
+    const destinationMapsUrl = destinationQuery !== '' ? navigationQueryUrl(provider, destinationQuery) : '';
+    if (originMapsUrl !== '') descriptionParts.push(`出發地 ${navLabel} 導航：${originMapsUrl}`);
+    if (destinationMapsUrl !== '') descriptionParts.push(`抵達地 ${navLabel} 導航：${destinationMapsUrl}`);
 
     const lines: string[] = [
       'BEGIN:VEVENT',
@@ -149,6 +160,8 @@ function transferEvents(trip: Trip, dtstamp: string): IcsEvent[] {
 
 function lodgingEvents(trip: Trip, dtstamp: string): IcsEvent[] {
   const events: IcsEvent[] = [];
+  const provider = normalizeNavigationProvider(trip.navigationProvider);
+  const navLabel = navigationProviderLabel(provider);
   for (const segment of trip.segments) {
     const lodging = segment.lodging;
     if (!lodging) continue;
@@ -162,8 +175,8 @@ function lodgingEvents(trip: Trip, dtstamp: string): IcsEvent[] {
     if (lodging.phone) descriptionParts.push(`電話：${lodging.phone}`);
     if (lodging.confirmationCode) descriptionParts.push(`訂位代號：${lodging.confirmationCode}`);
     if (lodging.notes) descriptionParts.push(lodging.notes);
-    const lodgingMapsUrl = googleMapsPlaceUrl(lodging.coord);
-    descriptionParts.push(`Google Maps 導航：${lodgingMapsUrl}`);
+    const lodgingMapsUrl = navigationCoordUrl(provider, lodging.coord, lodging.name);
+    descriptionParts.push(`${navLabel} 導航：${lodgingMapsUrl}`);
 
     const lines: string[] = [
       'BEGIN:VEVENT',
@@ -189,6 +202,8 @@ function lodgingEvents(trip: Trip, dtstamp: string): IcsEvent[] {
 function placeEventsForDay(trip: Trip, day: ItineraryDay, dtstamp: string): IcsEvent[] {
   const events: IcsEvent[] = [];
   if (!isValidTimeZone(day.segment.timezone)) return events;
+  const provider = normalizeNavigationProvider(trip.navigationProvider);
+  const navLabel = navigationProviderLabel(provider);
   for (const item of day.places) {
     const { place, arrivalMinutes, leaveMinutes } = item;
     if (arrivalMinutes === null) continue;
@@ -213,8 +228,8 @@ function placeEventsForDay(trip: Trip, day: ItineraryDay, dtstamp: string): IcsE
       descriptionParts.push(`門票（每人）：${place.ticketPrice.amount} ${place.ticketPrice.currency}`);
     }
     if (place.notes) descriptionParts.push(place.notes);
-    const placeMapsUrl = googleMapsPlaceUrl(place.coord);
-    descriptionParts.push(`Google Maps 導航：${placeMapsUrl}`);
+    const placeMapsUrl = navigationCoordUrl(provider, place.coord, place.name);
+    descriptionParts.push(`${navLabel} 導航：${placeMapsUrl}`);
 
     const lines: string[] = [
       'BEGIN:VEVENT',

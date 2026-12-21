@@ -186,6 +186,12 @@ try {
   await page.waitForSelector('h2:has-text("步驟 2：骨架與預算設定")');
 
   log('步驟 2：切段並儲存草稿骨架');
+  const navSelect = page.locator('select[name="navigationProvider"]');
+  if ((await navSelect.inputValue()) !== 'google') throw new Error('導航系統預設不是 Google Maps');
+  const navOptions = await navSelect.locator('option').allTextContents();
+  if (!navOptions.includes('高德地圖') || !navOptions.includes('百度地圖')) {
+    throw new Error(`導航系統選項不完整：${navOptions.join('、')}`);
+  }
   await page.getByRole('button', { name: '新增一段' }).click();
   let cards = page.locator('[data-segment-card]');
   await cards.nth(0).locator('[name="segDest"]').fill('東京');

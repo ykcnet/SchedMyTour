@@ -474,6 +474,12 @@ function validateTrip(
   if (value.dayStartTime !== undefined && !isValidTime(value.dayStartTime)) {
     add(`${path}.dayStartTime`, '必須是 HH:mm');
   }
+  if (
+    value.navigationProvider !== undefined &&
+    !isOneOf(value.navigationProvider, ['google', 'amap', 'baidu'] as const)
+  ) {
+    add(`${path}.navigationProvider`, '必須是 google、amap 或 baidu');
+  }
 
   const seenEntityIds = new Set<string>();
   const segmentIds = new Set<string>();

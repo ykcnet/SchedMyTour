@@ -148,6 +148,24 @@ describe('ICS 行事曆檔輸出', () => {
     expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true);
   });
 
+  it('導航系統選擇高德／百度時，ICS 事件 URL 與描述改用該系統連結', () => {
+    const amapTrip = makeTrip();
+    amapTrip.navigationProvider = 'amap';
+    const amapIcs = unfold(buildIcs(amapTrip, NOW));
+    expect(amapIcs).toContain('出發地 高德地圖 導航：https://uri.amap.com/search?keyword=');
+    expect(amapIcs).toContain('URL:https://uri.amap.com/search?keyword=');
+    expect(amapIcs).toContain('高德地圖 導航：https://uri.amap.com/marker?position=');
+    expect(amapIcs).not.toContain('Google Maps');
+
+    const baiduTrip = makeTrip();
+    baiduTrip.navigationProvider = 'baidu';
+    const baiduIcs = unfold(buildIcs(baiduTrip, NOW));
+    expect(baiduIcs).toContain('出發地 百度地圖 導航：https://api.map.baidu.com/geocoder?address=');
+    expect(baiduIcs).toContain('URL:https://api.map.baidu.com/');
+    expect(baiduIcs).toContain('百度地圖 導航：https://api.map.baidu.com/marker?location=');
+    expect(baiduIcs).not.toContain('Google Maps');
+  });
+
   it('城市間交通模式 metro 輸出地鐵（捷運）標籤', () => {
     const trip = makeTrip();
     trip.transfers[1]!.mode = 'metro';

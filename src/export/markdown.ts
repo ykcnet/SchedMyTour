@@ -2,7 +2,13 @@ import { formatMinutes } from '../model/dates';
 import { normalizeTags } from '../model/tags';
 import type { Trip } from '../model/types';
 import { DAYTRIP_MODE_LABELS } from '../ui/dayTrip';
-import { buildItineraryDays, googleMapsPlaceUrl, googleMapsQueryUrl } from '../ui/itinerary';
+import { buildItineraryDays } from '../ui/itinerary';
+import {
+  navigationCoordUrl,
+  navigationProviderLabel,
+  navigationQueryUrl,
+  normalizeNavigationProvider,
+} from '../ui/navigation';
 import { formatOpeningHoursText } from '../ui/places';
 
 const NODE_LABELS: Record<string, string> = {
@@ -24,6 +30,8 @@ const MODE_LABELS: Record<string, string> = {
 /** 產生結構化 Markdown 行程檔（方便備份、編輯與分享） */
 export function buildMarkdown(trip: Trip): string {
   const lines: string[] = [];
+  const provider = normalizeNavigationProvider(trip.navigationProvider);
+  const navLabel = navigationProviderLabel(provider);
 
   lines.push(`# ${trip.name}`, '');
   lines.push(`- 出發地：${trip.origin.name}（${trip.origin.timezone}）`);
@@ -53,9 +61,9 @@ export function buildMarkdown(trip: Trip): string {
     if (transfer.notes) lines.push(`- 備註：${transfer.notes}`);
     const originQuery = (transfer.originStation || transfer.originName).trim();
     const destinationQuery = (transfer.destinationStation || transfer.destinationName).trim();
-    if (originQuery !== '') lines.push(`- Google Maps 導航（出發）：${googleMapsQueryUrl(originQuery)}`);
+    if (originQuery !== '') lines.push(`- ${navLabel} 導航（出發）：${navigationQueryUrl(provider, originQuery)}`);
     if (destinationQuery !== '') {
-      lines.push(`- Google Maps 導航（抵達）：${googleMapsQueryUrl(destinationQuery)}`);
+      lines.push(`- ${navLabel} 導航（抵達）：${navigationQueryUrl(provider, destinationQuery)}`);
     }
     lines.push('');
   }
@@ -94,7 +102,7 @@ export function buildMarkdown(trip: Trip): string {
         );
         const tags = normalizeTags(place.tags ?? []);
         if (tags.length > 0) lines.push(`   - 標籤：${tags.join('、')}`);
-        lines.push(`   - Google Maps：${googleMapsPlaceUrl(place.coord)}`);
+        lines.push(`   - ${navLabel} 導航：${navigationCoordUrl(provider, place.coord, place.name)}`);
         if (place.ticketPrice) {
           lines.push(`   - 門票（每人）：${place.ticketPrice.amount} ${place.ticketPrice.currency}`);
         }
@@ -134,7 +142,7 @@ export function buildMarkdown(trip: Trip): string {
         );
       }
       if (lodging.notes) lines.push(`- 備註：${lodging.notes}`);
-      lines.push(`- Google Maps 導航：${googleMapsPlaceUrl(lodging.coord)}`);
+      lines.push(`- ${navLabel} 導航：${navigationCoordUrl(provider, lodging.coord, lodging.name)}`);
     }
     lines.push('');
   }

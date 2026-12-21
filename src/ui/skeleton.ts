@@ -27,6 +27,7 @@ export interface SkeletonInput {
   totalBudget: number | null;
   dailyMaxMinutes: number | null;
   dayStartTime: string;
+  navigationProvider: string;
   segments: SkeletonSegmentInput[];
 }
 
@@ -149,6 +150,7 @@ export function buildSkeletonUpdate(
     totalBudget: input.totalBudget,
     dailyMaxMinutes: input.dailyMaxMinutes,
     dayStartTime: input.dayStartTime,
+    navigationProvider: input.navigationProvider as Trip['navigationProvider'],
     segments,
     updatedAt: now.toISOString(),
   };

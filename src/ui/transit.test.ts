@@ -54,6 +54,22 @@ describe('市區交通路段建立（步驟 6）', () => {
     }
   });
 
+  it('導航系統設定套用到市區交通路線 URL（高德／百度）', () => {
+    const amapTrip = makeTrip();
+    amapTrip.navigationProvider = 'amap';
+    const amapSeg = amapTrip.segments[0]!;
+    const amapLegs = buildDayTransitLegs(amapTrip, amapSeg.id, '2026-04-01');
+    expect(amapLegs[0]!.mapsUrl).toContain('https://uri.amap.com/navigation?from=');
+    expect(amapLegs[0]!.mapsUrl).toContain('mode=bus');
+
+    const baiduTrip = makeTrip();
+    baiduTrip.navigationProvider = 'baidu';
+    const baiduSeg = baiduTrip.segments[0]!;
+    const baiduLegs = buildDayTransitLegs(baiduTrip, baiduSeg.id, '2026-04-01');
+    expect(baiduLegs[0]!.mapsUrl).toContain('https://api.map.baidu.com/direction?origin=');
+    expect(baiduLegs[0]!.mapsUrl).toContain('mode=transit');
+  });
+
   it('實填時間優先於粗估，並標示 isEstimate = false', () => {
     const trip = makeTrip();
     const seg = trip.segments[0]!;

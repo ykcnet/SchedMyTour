@@ -32,7 +32,7 @@ describe('Markdown 行程檔輸出', () => {
     expect(md).toContain('### 2026-04-01（週三）— 東京');
     expect(md).toContain('1. **東京站**（09:00～11:00，停留 120 分鐘）');
     expect(md).toContain('2. **銀座**（11:16～12:46，停留 90 分鐘）');
-    expect(md).toContain('Google Maps：https://www.google.com/maps/search/?api=1&query=');
+    expect(md).toContain('Google Maps 導航：https://www.google.com/maps/search/?api=1&query=');
     expect(md).toContain('住宿：**東京站前飯店**（入住 2026-04-01 → 退房 2026-04-04）');
     expect(md).toContain('市區交通（合計約');
     expect(md).toContain('### 2026-04-02（週四）— 東京');
@@ -83,6 +83,25 @@ describe('Markdown 行程檔輸出', () => {
 
     seg.dayTrips[0]!.radiusKm = 3;
     expect(buildMarkdown(trip)).toContain('- 當日往返：鎌倉站（火車，半徑 3 km，來回交通 120 分鐘）');
+  });
+
+  it('導航系統選擇高德／百度時，城市交通、景點與住宿輸出改用該系統連結', () => {
+    const amapTrip = makeTrip();
+    amapTrip.navigationProvider = 'amap';
+    const amapMd = buildMarkdown(amapTrip);
+    expect(amapMd).toContain('- 高德地圖 導航（出發）：https://uri.amap.com/search?keyword=');
+    expect(amapMd).toContain('- 高德地圖 導航（抵達）：https://uri.amap.com/search?keyword=');
+    expect(amapMd).toContain('   - 高德地圖 導航：https://uri.amap.com/marker?position=');
+    expect(amapMd).toContain('- 高德地圖 導航：https://uri.amap.com/marker?position=');
+    expect(amapMd).not.toContain('Google Maps');
+
+    const baiduTrip = makeTrip();
+    baiduTrip.navigationProvider = 'baidu';
+    const baiduMd = buildMarkdown(baiduTrip);
+    expect(baiduMd).toContain('- 百度地圖 導航（出發）：https://api.map.baidu.com/geocoder?address=');
+    expect(baiduMd).toContain('   - 百度地圖 導航：https://api.map.baidu.com/marker?location=');
+    expect(baiduMd).toContain('- 百度地圖 導航：https://api.map.baidu.com/marker?location=');
+    expect(baiduMd).not.toContain('Google Maps');
   });
 
   it('城市間交通與當日往返模式支援地鐵（捷運）', () => {

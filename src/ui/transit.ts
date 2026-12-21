@@ -1,6 +1,7 @@
 import { estimateTravelMinutes, haversineKm, isValidCoord } from '../check/geo';
 import { segmentScheduleDates } from '../model/dates';
-import type { Coord, LocalDate, Place, Segment, Trip } from '../model/types';
+import type { Coord, LocalDate, NavigationProvider, Place, Segment, Trip } from '../model/types';
+import { navigationTransitUrl, normalizeNavigationProvider } from './navigation';
 
 export type ActualField =
   | 'actualTravelFromAnchorMinutes'
@@ -35,9 +36,7 @@ export interface TransitLeg {
 }
 
 export function googleMapsTransitUrl(from: Coord, to: Coord): string {
-  const origin = `${from.lat},${from.lng}`;
-  const destination = `${to.lat},${to.lng}`;
-  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=transit`;
+  return navigationTransitUrl('google', from, to);
 }
 
 function actualOf(place: Place, field: ActualField): number | null {
@@ -64,6 +63,7 @@ function anchorOf(segment: Segment, date: LocalDate): AnchorInfo | null {
 
 function makeLeg(
   params: Omit<TransitLeg, 'distanceKm' | 'estimatedMinutes' | 'minutesUsed' | 'isEstimate' | 'mapsUrl'>,
+  provider: NavigationProvider,
 ): TransitLeg {
   const distanceKm = haversineKm(params.fromCoord, params.toCoord);
   const estimatedMinutes = estimateTravelMinutes(distanceKm);
@@ -74,7 +74,13 @@ function makeLeg(
     estimatedMinutes,
     minutesUsed,
     isEstimate: params.actualMinutes === null,
-    mapsUrl: googleMapsTransitUrl(params.fromCoord, params.toCoord),
+    mapsUrl: navigationTransitUrl(
+      provider,
+      params.fromCoord,
+      params.toCoord,
+      params.fromLabel,
+      params.toLabel,
+    ),
   };
 }
 
@@ -95,22 +101,26 @@ export function buildDayTransitLegs(trip: Trip, segmentId: string, date: LocalDa
   const anchor = anchorOf(segment, date);
   const first = places[0]!;
   const last = places[places.length - 1]!;
+  const provider: NavigationProvider = normalizeNavigationProvider(trip.navigationProvider);
 
   if (anchor) {
     legs.push(
-      makeLeg({
-        key: `${date}:fromAnchor:${first.id}`,
-        kind: 'fromAnchor',
-        date,
-        segmentId,
-        fromLabel: anchor.label,
-        toLabel: first.name,
-        fromCoord: anchor.coord,
-        toCoord: first.coord,
-        actualMinutes: actualOf(first, 'actualTravelFromAnchorMinutes'),
-        placeId: first.id,
-        field: 'actualTravelFromAnchorMinutes',
-      }),
+      makeLeg(
+        {
+          key: `${date}:fromAnchor:${first.id}`,
+          kind: 'fromAnchor',
+          date,
+          segmentId,
+          fromLabel: anchor.label,
+          toLabel: first.name,
+          fromCoord: anchor.coord,
+          toCoord: first.coord,
+          actualMinutes: actualOf(first, 'actualTravelFromAnchorMinutes'),
+          placeId: first.id,
+          field: 'actualTravelFromAnchorMinutes',
+        },
+        provider,
+      ),
     );
   }
 
@@ -118,37 +128,43 @@ export function buildDayTransitLegs(trip: Trip, segmentId: string, date: LocalDa
     const from = places[i]!;
     const to = places[i + 1]!;
     legs.push(
-      makeLeg({
-        key: `${date}:between:${from.id}:${to.id}`,
-        kind: 'between',
-        date,
-        segmentId,
-        fromLabel: from.name,
-        toLabel: to.name,
-        fromCoord: from.coord,
-        toCoord: to.coord,
-        actualMinutes: actualOf(from, 'actualTravelToNextMinutes'),
-        placeId: from.id,
-        field: 'actualTravelToNextMinutes',
-      }),
+      makeLeg(
+        {
+          key: `${date}:between:${from.id}:${to.id}`,
+          kind: 'between',
+          date,
+          segmentId,
+          fromLabel: from.name,
+          toLabel: to.name,
+          fromCoord: from.coord,
+          toCoord: to.coord,
+          actualMinutes: actualOf(from, 'actualTravelToNextMinutes'),
+          placeId: from.id,
+          field: 'actualTravelToNextMinutes',
+        },
+        provider,
+      ),
     );
   }
 
   if (anchor) {
     legs.push(
-      makeLeg({
-        key: `${date}:toAnchor:${last.id}`,
-        kind: 'toAnchor',
-        date,
-        segmentId,
-        fromLabel: last.name,
-        toLabel: anchor.label,
-        fromCoord: last.coord,
-        toCoord: anchor.coord,
-        actualMinutes: actualOf(last, 'actualTravelToAnchorMinutes'),
-        placeId: last.id,
-        field: 'actualTravelToAnchorMinutes',
-      }),
+      makeLeg(
+        {
+          key: `${date}:toAnchor:${last.id}`,
+          kind: 'toAnchor',
+          date,
+          segmentId,
+          fromLabel: last.name,
+          toLabel: anchor.label,
+          fromCoord: last.coord,
+          toCoord: anchor.coord,
+          actualMinutes: actualOf(last, 'actualTravelToAnchorMinutes'),
+          placeId: last.id,
+          field: 'actualTravelToAnchorMinutes',
+        },
+        provider,
+      ),
     );
   }
 

@@ -24,6 +24,7 @@ function toInput(trip: Trip, overrides: Partial<SkeletonInput> = {}): SkeletonIn
     totalBudget: trip.totalBudget ?? null,
     dailyMaxMinutes: trip.dailyMaxMinutes ?? null,
     dayStartTime: trip.dayStartTime ?? '09:00',
+    navigationProvider: trip.navigationProvider ?? 'google',
     segments: trip.segments.map((s) => ({
       id: s.id,
       destinationName: s.destinationName,
@@ -61,11 +62,13 @@ describe('骨架更新（4.10 編輯連動）', () => {
       totalBudget: 50000,
       dailyMaxMinutes: 540,
       dayStartTime: '08:30',
+      navigationProvider: 'amap',
       exchangeRates: { JPY: 0.22 },
     });
     input.segments[0]!.placeRadiusKm = 4;
     const { trip: updated } = buildSkeletonUpdate(trip, input);
     expect(updated.name).toBe('新名稱');
+    expect(updated.navigationProvider).toBe('amap');
     expect(updated.origin.name).toBe('高雄');
     expect(updated.origin.timezone).toBe(trip.origin.timezone);
     expect(updated.travelers).toBe(4);

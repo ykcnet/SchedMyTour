@@ -93,7 +93,13 @@ import {
   type ParsedImport,
   type ParsedPlace,
 } from './importPlaces';
-import { buildItineraryDays, googleMapsPlaceUrl, googleMapsQueryUrl } from './itinerary';
+import { buildItineraryDays } from './itinerary';
+import {
+  navigationCoordUrl,
+  navigationProviderLabel,
+  navigationQueryUrl,
+  normalizeNavigationProvider,
+} from './navigation';
 import {
   buildLodgingUpdate,
   pricingModeOf,
@@ -4469,7 +4475,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'a',
           { class: 'btn btn-sm', href: leg.mapsUrl, target: '_blank', rel: 'noopener noreferrer' },
-          'Google Maps 路線',
+          `${navigationProviderLabel(currentTrip()?.navigationProvider)} 路線`,
         ),
         form,
       ),
@@ -4549,6 +4555,8 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
   function renderStep8(trip: Trip): HTMLElement {
     const days = buildItineraryDays(trip);
+    const provider = normalizeNavigationProvider(trip.navigationProvider);
+    const navLabel = navigationProviderLabel(provider);
     const overview = el('div', { class: 'card print-area overview-card' });
     overview.append(el('h2', { class: 'print-title' }, trip.name));
     overview.append(
@@ -4589,18 +4597,18 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             el(
               'div',
               { class: 'meta' },
-              'Google Maps 導航：',
+              `${navLabel} 導航：`,
               ...(originQuery !== '' && destinationQuery !== ''
                 ? [
                     el(
                       'a',
-                      { href: googleMapsQueryUrl(originQuery), target: '_blank', rel: 'noopener noreferrer' },
+                      { href: navigationQueryUrl(provider, originQuery), target: '_blank', rel: 'noopener noreferrer' },
                       `出發（${originQuery}）`,
                     ),
                     '・',
                     el(
                       'a',
-                      { href: googleMapsQueryUrl(destinationQuery), target: '_blank', rel: 'noopener noreferrer' },
+                      { href: navigationQueryUrl(provider, destinationQuery), target: '_blank', rel: 'noopener noreferrer' },
                       `抵達（${destinationQuery}）`,
                     ),
                   ]
@@ -4608,7 +4616,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                   ? [
                       el(
                         'a',
-                        { href: googleMapsQueryUrl(originQuery), target: '_blank', rel: 'noopener noreferrer' },
+                        { href: navigationQueryUrl(provider, originQuery), target: '_blank', rel: 'noopener noreferrer' },
                         `出發（${originQuery}）`,
                       ),
                     ]
@@ -4616,7 +4624,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                     ? [
                         el(
                           'a',
-                          { href: googleMapsQueryUrl(destinationQuery), target: '_blank', rel: 'noopener noreferrer' },
+                          { href: navigationQueryUrl(provider, destinationQuery), target: '_blank', rel: 'noopener noreferrer' },
                           `抵達（${destinationQuery}）`,
                         ),
                       ]
@@ -4738,8 +4746,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               place.notes ? el('div', { class: 'meta' }, `備註：${place.notes}`) : null,
               el(
                 'a',
-                { href: googleMapsPlaceUrl(place.coord), target: '_blank', rel: 'noopener noreferrer' },
-                'Google Maps 導航',
+                {
+                  href: navigationCoordUrl(provider, place.coord, place.name),
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                },
+                `${navLabel} 導航`,
               ),
             ),
           );
@@ -4767,7 +4779,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
               el(
                 'a',
                 { href: leg.mapsUrl, target: '_blank', rel: 'noopener noreferrer' },
-                'Google Maps 路線',
+                `${navLabel} 路線`,
               ),
             ),
           );
@@ -4794,8 +4806,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             el('div', { class: 'meta' }, bits.join('・')),
             el(
               'a',
-              { href: googleMapsPlaceUrl(lodging.coord), target: '_blank', rel: 'noopener noreferrer' },
-              'Google Maps 導航',
+              {
+                href: navigationCoordUrl(provider, lodging.coord, lodging.name),
+                target: '_blank',
+                rel: 'noopener noreferrer',
+              },
+              `${navLabel} 導航`,
             ),
           ),
         );
@@ -5213,6 +5229,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             totalBudget,
             dailyMaxMinutes,
             dayStartTime: valueOf('dayStartTime'),
+            navigationProvider: valueOf('navigationProvider'),
             segments,
           };
 
@@ -5296,6 +5313,27 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         field(
           '每日起始時間',
           el('input', { type: 'time', name: 'dayStartTime', value: trip.dayStartTime ?? DEFAULT_DAY_START_TIME, required: true }),
+        ),
+        field(
+          '導航系統',
+          el(
+            'select',
+            { name: 'navigationProvider' },
+            ...(
+              [
+                ['google', 'Google Maps'],
+                ['amap', '高德地圖'],
+                ['baidu', '百度地圖'],
+              ] as const
+            ).map(([value, label]) =>
+              el(
+                'option',
+                { value, selected: (trip.navigationProvider ?? 'google') === value },
+                label,
+              ),
+            ),
+          ),
+          '景點、市區交通、住宿、城市間交通與 Markdown／ICS 匯出的導航連結都會使用此系統；高德／百度會自動轉換座標。',
         ),
       ),
       field(

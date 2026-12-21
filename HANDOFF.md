@@ -309,6 +309,15 @@
   - 線上部署：`sw.js` BUILD_ID `0.2.0-67-db950bc`。
   - Android 實機驗證（無線偵錯 `192.168.1.104:33187`，WebAPK `v0.2.0 #67`）：捲到 `scrollY=1500` 時右下角「↑ 回到上方」可見（hidden=false），點擊後 `scrollY=0` 且按鈕自動隱藏；點「匯入 AI 行程 Markdown」後自動捲到 `scrollY=884`，「選擇 .md 檔」按鈕 rect top 391／bottom 427 在 817px 視窗內。
 
+- [已做] **可選擇導航系統（Google Maps／高德地圖／百度地圖）（2026-12-22，未 commit／部署）**：
+  - 需求：部分地區無法使用 Google Maps 導航，需可選擇高德、百度等導航系統。
+  - `src/model/types.ts`／`validate.ts`：`NavigationProvider = 'google' | 'amap' | 'baidu'`；`Trip.navigationProvider?: NavigationProvider`（optional，未設定視為 google；schema 只接受三值）。
+  - `src/ui/skeleton.ts`／`app.ts`：`SkeletonInput.navigationProvider`，步驟 2 表單新增「導航系統」select（Google Maps／高德地圖／百度地圖，預設 Google Maps），提示所有導航連結與 Markdown／ICS 匯出都會使用此系統。
+  - 新增 `src/ui/navigation.ts`：`normalizeNavigationProvider`／`navigationProviderLabel`／`navigationQueryUrl`／`navigationCoordUrl`／`navigationTransitUrl`；WGS84→GCJ-02→BD-09 座標轉換（中國境外原樣），Google 用 maps/search／maps/dir；高德用 `uri.amap.com/marker`／`search`／`navigation`（`coordinate=gaode`、`mode=bus`）；百度用 `api.map.baidu.com/marker`／`geocoder`／`direction`（`coord_type=bd09ll`、`mode=transit`）。
+  - 串接：`src/ui/transit.ts` 市區交通 `leg.mapsUrl` 依 `trip.navigationProvider` 產生；`src/ui/app.ts` 步驟 6／8 路線、城市間交通、景點、住宿連結與按鈕文字同步；`src/export/markdown.ts` 城市間交通／住宿／景點連結與標籤同步；`src/export/ics.ts` 城市間交通／住宿／景點 `URL`／`DESCRIPTION` 同步。
+  - 測試：新增 `src/ui/navigation.test.ts`（fallback／標籤／座標轉換境內外／三系統查詢、座標、大眾運輸 URL）；`transit.test.ts`、`markdown.test.ts`、`ics.test.ts`、`validate.test.ts`、`skeleton.test.ts` 補 provider 案例；`scripts/smoke.mjs` 檢查步驟 2 導航系統預設與選項；30 files、416 tests passed；`tsc`、`build`、`smoke` 通過。
+  - 文件：`SchedMyTour-spec-Gemini.md`（Trip 欄位、4.1 步驟 2、4.8 輸出導航 URL 規則）、`README.md` 同步。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。
