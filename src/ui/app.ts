@@ -408,6 +408,15 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     root.querySelector<HTMLElement>(selector)?.scrollIntoView({ block: 'center' });
   }
 
+  /** 頁面捲離頂端後顯示「回到上方」浮動按鈕，方便回到頂欄與步驟選區 */
+  function updateBackToTop(): void {
+    const button = root.querySelector<HTMLButtonElement>('.back-to-top');
+    if (!button) return;
+    button.hidden = window.scrollY <= 480;
+  }
+
+  window.addEventListener('scroll', updateBackToTop, { passive: true });
+
   function disposeMaps(): void {
     for (const map of activeMaps) {
       try {
@@ -509,11 +518,23 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         banner ? el('div', { class: 'shell banner-wrap no-print' }, banner) : null,
         body,
         el('footer', { class: 'app-footer no-print', 'aria-label': '版本資訊' }, formatVersionFull()),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn back-to-top no-print',
+            title: '回到上方步驟選區',
+            'aria-label': '回到上方步驟選區',
+            onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+          },
+          '↑ 回到上方',
+        ),
       ),
     );
     if (trip && state.step === 5) initStep5Maps(trip);
     applyPendingFocus();
     applyPendingScroll();
+    updateBackToTop();
   }
 
   function exportAll(): void {
@@ -2310,6 +2331,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       error: null,
       replaceUnmarked: false,
     };
+    pendingScrollSelector = '.ai-import-panel .file-btn';
     clearMessages();
     render();
   }

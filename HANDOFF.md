@@ -301,6 +301,12 @@
   - 線上部署：`sw.js` BUILD_ID `0.2.0-65-25c8217`。
   - Android 實機驗證（無線偵錯 `192.168.1.104:33187`，WebAPK `v0.2.0 #65`，重新載入更新）：步驟 5 每日景點顯示「11:30～13:00（預估）・距住宿 0.51 km・停留 90 分」等時間；步驟 7 的 C7「2027-02-04 估計市區交通約 240 分鐘…當日往返日交通時間較長，僅提醒」列於「提醒」分類（警告 0），R2 同時列提醒。
 
+- [已做] **步驟 5 匯入 AI 行程自動捲到「選擇 .md 檔」、頁面浮動「↑ 回到上方」按鈕（2026-12-21，未 commit／部署）**：
+  - `src/ui/app.ts` `openAiImportPanel`：開啟 AI 匯入面板時設 `pendingScrollSelector = '.ai-import-panel .file-btn'`，render 後自動把「選擇 .md 檔」按鈕捲入畫面中央。
+  - `src/ui/app.ts`／`src/styles.css`：新增固定右下角 `.back-to-top` 按鈕（`↑ 回到上方`，列印 `.no-print` 隱藏）；`window.scroll` passive listener 與 render 後 `updateBackToTop()` 在 `scrollY > 480` 顯示，點擊 `window.scrollTo({ top: 0, behavior: 'smooth' })` 平滑回到頂端步驟選區，回到頂端後自動隱藏。
+  - `scripts/smoke.mjs`：新增「向下捲動後回到上方按鈕出現、點擊後 scrollY < 5 且按鈕隱藏」與「點擊『匯入 AI 行程 Markdown』後『選擇 .md 檔』在視窗內」檢查；`tsc`、29 files／407 tests、`build`、`smoke` 通過。
+  - 文件：`SchedMyTour-spec-Gemini.md`（2.3 導覽規則、AI 匯入按鈕行為）、`README.md` 同步。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。

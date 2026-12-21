@@ -292,6 +292,19 @@ try {
     throw new Error(`步驟 5 每日景點未顯示預估時間：${step5PlaceText}`);
   }
 
+  log('回到上方浮動按鈕：向下捲動後出現、點擊後回到頂端並隱藏');
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.back-to-top');
+    return button instanceof HTMLElement && !button.hidden;
+  });
+  await page.locator('.back-to-top').click();
+  await page.waitForFunction(() => window.scrollY < 5, null, { timeout: 5000 });
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.back-to-top');
+    return button instanceof HTMLElement && button.hidden;
+  });
+
   log('步驟 5：從每日清單點「編輯」會開啟景點表單並捲進畫面；最早抵達時間可儲存');
   {
     const editItem = page.locator('.assigned-item').filter({ hasText: '淺草寺' });
@@ -351,6 +364,13 @@ try {
 
   log('步驟 5：AI 行程 Markdown 匯入（解析、地理編碼、草稿、分配）');
   await page.getByRole('button', { name: '匯入 AI 行程 Markdown' }).click();
+  const aiFileBtn = page.locator('.ai-import-panel .file-btn');
+  await aiFileBtn.waitFor();
+  const aiFileInView = await aiFileBtn.evaluate((node) => {
+    const r = node.getBoundingClientRect();
+    return r.bottom > 0 && r.top < window.innerHeight;
+  });
+  if (!aiFileInView) throw new Error('點擊匯入 AI 行程 Markdown 後未捲到「選擇 .md 檔」位置');
   await page.locator('.ai-import-panel textarea[name="aiMdText"]').fill(
     '## 2026-04-03（五）東京\n1. 淺草寺（停留 90 分，必去）\n  - 備註：AI 匯入測試',
   );
