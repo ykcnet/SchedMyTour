@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：步驟 5 匯入 AI 行程自動捲到「選擇 .md 檔」、浮動「↑ 回到上方」按鈕已上線（`db950bc`，v0.2.0・版本序 67）；前次：步驟 5 每日景點顯示預估時間、當日往返日 C7 交通過高降級為提醒（`25c8217`，版本序 65）、景點最早抵達時間重匯保留＋前言班機抵達時間解析、城市間交通與住宿輸出附 Google Maps 導航（`ba3fc62`，版本序 63）、景點「編輯／新增」表單開啟後自動捲入畫面（`9418c3d`，版本序 61）、景點「最早抵達時間」與 AI 行程「最快 11:30 以後抵達」解析（C9／C6／行程估算不會早於此時間）（`8fc42cf`，版本序 59）、捷運（地鐵）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析（`c7d0193`，版本序 57）、每日活動時數上限留空＝不設限（`d6b02f5`，版本序 55）、尾段回程日納入排程＋首末日 C9 抵達／出發衝突檢查＋AI 日期標題變體解析（`8b6722b`，版本序 53）、PWA 圖示改紅色地圖釘並收窄寬度（`5421ab8`，版本序 51）、AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
+> 最新功能：可選擇導航系統（Google Maps／高德地圖／百度地圖，含 WGS84 座標轉換）已上線（`f7ceea3`，v0.2.0・版本序 69）；前次：步驟 5 匯入 AI 行程自動捲到「選擇 .md 檔」、浮動「↑ 回到上方」按鈕（`db950bc`，版本序 67）、步驟 5 每日景點顯示預估時間、當日往返日 C7 交通過高降級為提醒（`25c8217`，版本序 65）、景點最早抵達時間重匯保留＋前言班機抵達時間解析、城市間交通與住宿輸出附 Google Maps 導航（`ba3fc62`，版本序 63）、景點「編輯／新增」表單開啟後自動捲入畫面（`9418c3d`，版本序 61）、景點「最早抵達時間」與 AI 行程「最快 11:30 以後抵達」解析（C9／C6／行程估算不會早於此時間）（`8fc42cf`，版本序 59）、捷運（地鐵）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析（`c7d0193`，版本序 57）、每日活動時數上限留空＝不設限（`d6b02f5`，版本序 55）、尾段回程日納入排程＋首末日 C9 抵達／出發衝突檢查＋AI 日期標題變體解析（`8b6722b`，版本序 53）、PWA 圖示改紅色地圖釘並收窄寬度（`5421ab8`，版本序 51）、AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
 
 ## 目前狀態
 
@@ -309,7 +309,7 @@
   - 線上部署：`sw.js` BUILD_ID `0.2.0-67-db950bc`。
   - Android 實機驗證（無線偵錯 `192.168.1.104:33187`，WebAPK `v0.2.0 #67`）：捲到 `scrollY=1500` 時右下角「↑ 回到上方」可見（hidden=false），點擊後 `scrollY=0` 且按鈕自動隱藏；點「匯入 AI 行程 Markdown」後自動捲到 `scrollY=884`，「選擇 .md 檔」按鈕 rect top 391／bottom 427 在 817px 視窗內。
 
-- [已做] **可選擇導航系統（Google Maps／高德地圖／百度地圖）（2026-12-22，未 commit／部署）**：
+- [已做] **可選擇導航系統（Google Maps／高德地圖／百度地圖）（2026-12-22，已部署 `f7ceea3`／版本序 69）**：
   - 需求：部分地區無法使用 Google Maps 導航，需可選擇高德、百度等導航系統。
   - `src/model/types.ts`／`validate.ts`：`NavigationProvider = 'google' | 'amap' | 'baidu'`；`Trip.navigationProvider?: NavigationProvider`（optional，未設定視為 google；schema 只接受三值）。
   - `src/ui/skeleton.ts`／`app.ts`：`SkeletonInput.navigationProvider`，步驟 2 表單新增「導航系統」select（Google Maps／高德地圖／百度地圖，預設 Google Maps），提示所有導航連結與 Markdown／ICS 匯出都會使用此系統。
@@ -317,6 +317,8 @@
   - 串接：`src/ui/transit.ts` 市區交通 `leg.mapsUrl` 依 `trip.navigationProvider` 產生；`src/ui/app.ts` 步驟 6／8 路線、城市間交通、景點、住宿連結與按鈕文字同步；`src/export/markdown.ts` 城市間交通／住宿／景點連結與標籤同步；`src/export/ics.ts` 城市間交通／住宿／景點 `URL`／`DESCRIPTION` 同步。
   - 測試：新增 `src/ui/navigation.test.ts`（fallback／標籤／座標轉換境內外／三系統查詢、座標、大眾運輸 URL）；`transit.test.ts`、`markdown.test.ts`、`ics.test.ts`、`validate.test.ts`、`skeleton.test.ts` 補 provider 案例；`scripts/smoke.mjs` 檢查步驟 2 導航系統預設與選項；30 files、416 tests passed；`tsc`、`build`、`smoke` 通過。
   - 文件：`SchedMyTour-spec-Gemini.md`（Trip 欄位、4.1 步驟 2、4.8 輸出導航 URL 規則）、`README.md` 同步。
+  - 線上部署：`sw.js` BUILD_ID `0.2.0-69-f7ceea3`。
+  - Android 實機驗證（無線偵錯 `192.168.1.104:42857`，WebAPK `v0.2.0 #69`）：步驟 2 出現「導航系統」select，預設 `google`，選項 Google Maps／高德地圖／百度地圖；未改動使用者行程設定。
 
 ## 下一步（使用者操作）
 
