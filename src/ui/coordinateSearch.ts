@@ -117,6 +117,13 @@ export function createCoordinateSearchBox(options: CoordinateSearchOptions): HTM
                   'div',
                   { class: 'search-result-info' },
                   el('strong', {}, result.name),
+                  result.approximate
+                    ? el('span', { class: 'badge sev-warning' }, '無法查找・以鄰近為參照')
+                    : result.regionMatched === true
+                      ? el('span', { class: 'badge badge-done' }, '區域內')
+                      : result.regionMatched === false
+                        ? el('span', { class: 'badge badge-draft' }, '其他區域（參考）')
+                        : null,
                   el('span', { class: 'meta' }, result.displayName),
                 ),
                 el(
@@ -126,7 +133,9 @@ export function createCoordinateSearchBox(options: CoordinateSearchOptions): HTM
                     class: 'btn btn-sm',
                     onclick: () => {
                       options.onPick(result);
-                      status.textContent = `已帶入：${result.name}（${result.coord.lat}, ${result.coord.lng}）`;
+                      status.textContent = result.approximate
+                        ? `已帶入鄰近參照（無法查找）：${result.name}（${result.coord.lat}, ${result.coord.lng}）`
+                        : `已帶入：${result.name}（${result.coord.lat}, ${result.coord.lng}）`;
                     },
                   },
                   '帶入',
@@ -164,7 +173,7 @@ export function createCoordinateSearchBox(options: CoordinateSearchOptions): HTM
     el(
       'p',
       { class: 'field-hint' },
-      '使用 OSM Nominatim：按搜尋才送出，兩次搜尋至少間隔 1.1 秒，結果會快取。',
+      '使用 OSM Nominatim（查無結果自動備援 Photon／ArcGIS）：按搜尋才送出，兩次搜尋至少間隔 1.1 秒，結果會快取。同名地點會優先列出目前段區域，其他區域標為參考；都找不到時提供鄰近參照座標。',
     ),
     status,
     resultsBox,

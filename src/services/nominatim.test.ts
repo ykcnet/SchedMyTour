@@ -295,6 +295,85 @@ describe('Nominatim 搜尋 client', () => {
     });
   });
 
+  it('同名地點優先目前區域、其他區域標為參考；有 near 時加 viewbox 並以距離排序', async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return jsonResponse([
+        { name: '中山公園', display_name: '中山公園, 台北市, 台灣', lat: '25.06', lon: '121.52' },
+        { name: '中山公園', display_name: '中山公園, 台中市, 台灣', lat: '24.14', lon: '120.67' },
+        { name: '中山公園', display_name: '中山公園, 高雄市, 台灣', lat: '22.63', lon: '120.30' },
+      ]);
+    }) as typeof fetch;
+    const cache = new MapCache();
+    const client = createNominatimClient({ fetchFn, cache, minIntervalMs: 0 });
+
+    const byRegion = await client.search('中山公園', { region: '台中' });
+    expect(byRegion.status).toBe('ok');
+    if (byRegion.status === 'ok') {
+      expect(byRegion.results.map((r) => [r.name, r.regionMatched])).toEqual([
+        ['中山公園', true],
+        ['中山公園', false],
+        ['中山公園', false],
+      ]);
+      expect(byRegion.results[0]!.displayName).toContain('台中');
+    }
+    expect(urls[0]).not.toContain('viewbox=');
+
+    const byNear = await client.search('中山公園', { near: { lat: 24.14, lng: 120.67 } });
+    expect(byNear.status).toBe('ok');
+    if (byNear.status === 'ok') {
+      expect(byNear.results[0]!.displayName).toContain('台中');
+      expect(byNear.results.map((r) => r.regionMatched)).toEqual([true, false, false]);
+    }
+    expect(urls[1]).toContain('viewbox=');
+    expect(urls[1]).toContain('bounded=0');
+  });
+
+  it('查無結果且有 near 時以鄰近座標為參照並附通知；只有 region 時以區域中心為參照', async () => {
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('https://nominatim.openstreetmap.org/')) {
+        if (url.includes(encodeURIComponent('池上'))) {
+          return jsonResponse([{ name: '池上鄉', display_name: '池上鄉, 台東縣, 台灣', lat: '23.124', lon: '121.22' }]);
+        }
+        return jsonResponse([]);
+      }
+      if (url.startsWith('https://photon.komoot.io/')) return jsonResponse({ features: [] });
+      return jsonResponse({ candidates: [] });
+    }) as typeof fetch;
+    const client = createNominatimClient({ fetchFn, minIntervalMs: 0 });
+
+    const nearFallback = await client.search('不存在的民宿', {
+      region: '池上',
+      near: { lat: 23.125, lng: 121.221 },
+    });
+    expect(nearFallback.status).toBe('ok');
+    if (nearFallback.status === 'ok') {
+      expect(nearFallback.results).toHaveLength(1);
+      expect(nearFallback.results[0]).toMatchObject({
+        name: '不存在的民宿',
+        coord: { lat: 23.125, lng: 121.221 },
+        approximate: true,
+        regionMatched: true,
+      });
+      expect(nearFallback.results[0]!.notice).toContain('查無「不存在的民宿」');
+      expect(nearFallback.results[0]!.notice).toContain('鄰近參照');
+    }
+
+    const regionClient = createNominatimClient({ fetchFn, minIntervalMs: 0, enableFallbacks: true });
+    const regionFallback = await regionClient.search('不存在的民宿', { region: '池上' });
+    expect(regionFallback.status).toBe('ok');
+    if (regionFallback.status === 'ok') {
+      expect(regionFallback.results[0]).toMatchObject({
+        name: '不存在的民宿',
+        coord: { lat: 23.124, lng: 121.22 },
+        approximate: true,
+      });
+      expect(regionFallback.results[0]!.notice).toContain('區域「池上」中心');
+    }
+  });
+
   it('LocalStorageNominatimCache 寫入、讀取、壞資料與配額錯誤', () => {
     const storage = new MemoryStorage();
     const cache = new LocalStorageNominatimCache(storage);

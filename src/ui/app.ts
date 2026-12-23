@@ -1583,7 +1583,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
     const coordSearchBox = createCoordinateSearchBox({
       placeholder: '搜尋住宿地點（例如：東京站前飯店）',
-      search: (query) => getNominatimClient().search(query),
+      search: (query) =>
+        getNominatimClient().search(query, {
+          region: segment.destinationName,
+          near: segment.lodging?.coord,
+        }),
       onPick: (result) => {
         const nameInput = form.querySelector<HTMLInputElement>('[name="name"]');
         const addressInput = form.querySelector<HTMLInputElement>('[name="address"]');
@@ -2214,7 +2218,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     render();
     let response: Awaited<ReturnType<ReturnType<typeof createNominatimClient>['search']>>;
     try {
-      response = await getNominatimClient().search(q);
+      const segment = currentTrip()?.segments.find((s) => s.id === segmentId);
+      response = await getNominatimClient().search(
+        q,
+        segment ? { region: segment.destinationName, near: segment.lodging?.coord } : undefined,
+      );
     } catch {
       response = { status: 'unavailable', reason: 'network' };
     }
@@ -2367,10 +2375,19 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     }
     const planned = planAiDays(trip, parsed.days);
     const uniqueNames = new Set<string>();
+    const nameContexts = new Map<string, { region?: string; near?: { lat: number; lng: number } }>();
     for (const day of planned) {
+      const segment = day.segmentId ? trip.segments.find((s) => s.id === day.segmentId) : undefined;
       // 段外的日期也一併查座標：草稿還原時若使用者把段延長，這些景點可沿用已查結果直接匯入
       for (const place of day.places) {
-        if (place.name.trim() !== '') uniqueNames.add(place.name);
+        if (place.name.trim() === '') continue;
+        uniqueNames.add(place.name);
+        if (!nameContexts.has(place.name)) {
+          nameContexts.set(place.name, {
+            region: day.segmentName ?? segment?.destinationName ?? undefined,
+            near: segment?.lodging?.coord,
+          });
+        }
       }
     }
     const names = [...uniqueNames];
@@ -2394,7 +2411,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         const name = names[i]!;
         let entry: AiGeoResult;
         try {
-          const response = await getNominatimClient().search(name);
+          const response = await getNominatimClient().search(name, nameContexts.get(name));
           if (response.status === 'ok') {
             const first = response.results[0];
             entry = first
@@ -3127,6 +3144,13 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
             'div',
             { class: 'search-result-info' },
             el('strong', {}, result.name),
+            result.approximate
+              ? el('span', { class: 'badge sev-warning' }, '無法查找・以鄰近為參照')
+              : result.regionMatched === true
+                ? el('span', { class: 'badge badge-done' }, '區域內')
+                : result.regionMatched === false
+                  ? el('span', { class: 'badge badge-draft' }, '其他區域（參考）')
+                  : null,
             el('span', { class: 'meta' }, result.displayName),
             renderTagChips(inferTagsFromOsm(result.category, result.type)),
           ),
@@ -3359,7 +3383,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ),
     );
     children.push(
-      el('p', { class: 'field-hint' }, '按下搜尋才會送出 Nominatim 請求；查無結果或不可用時會自動以 Photon／ArcGIS 加強搜尋（民宿等商家較容易找到）。兩次搜尋至少間隔 1.1 秒，結果會快取。'),
+      el('p', { class: 'field-hint' }, '按下搜尋才會送出 Nominatim 請求；查無結果或不可用時會自動以 Photon／ArcGIS 加強搜尋（民宿等商家較容易找到）。同名地點會優先顯示目前段區域、其他區域標為參考；仍找不到時提供鄰近參照座標。兩次搜尋至少間隔 1.1 秒，結果會快取。'),
     );
     if (state.placeSearch?.segmentId === segment.id) children.push(renderSearchResults(segment));
     if (state.importSegmentId === segment.id) children.push(renderImportPanel(segment));
@@ -4112,7 +4136,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
     const coordSearchBox = createCoordinateSearchBox({
       placeholder: '搜尋景點帶入名稱與座標（例如：淺草寺）',
-      search: (query) => getNominatimClient().search(query),
+      search: (query) =>
+        getNominatimClient().search(query, {
+          region: segment.destinationName,
+          near: segment.lodging?.coord,
+        }),
       onPick: (result) => {
         const nameInput = form.querySelector<HTMLInputElement>('[name="name"]');
         const latInput = form.querySelector<HTMLInputElement>('[name="lat"]');
@@ -4311,7 +4339,11 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
 
     const coordSearchBox = createCoordinateSearchBox({
       placeholder: '搜尋中心點（例如：鎌倉站）',
-      search: (query) => getNominatimClient().search(query),
+      search: (query) =>
+        getNominatimClient().search(query, {
+          region: segment.destinationName,
+          near: segment.lodging?.coord,
+        }),
       onPick: (result) => {
         const nameInput = form.querySelector<HTMLInputElement>('[name="dtCenterName"]');
         const latInput = form.querySelector<HTMLInputElement>('[name="dtCenterLat"]');

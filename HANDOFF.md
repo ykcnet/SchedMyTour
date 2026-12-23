@@ -342,6 +342,14 @@
   - `src/check/route.ts`：C7 第 2 項「單一腿過長（跨區移動）」`severity` 由 `warning` 改為 `info`，訊息改「跨區移動偏長，僅提醒（可考慮拆日或調整順序）」；`route.test.ts` 跨區案例改驗 `info`／僅提醒；`src/ui/app.ts` AI 預覽的 C7 標籤改依實際 `severity` 顯示；規格 C7 第 2 項與費用說明、README 同步。
   - 測試：30 files、424 tests passed；`tsc`、`build`、`smoke` 通過；線上部署 `sw.js` BUILD_ID `0.2.0-76-ef22b11`。
 
+- [已做] **地名搜尋區域優先與查無鄰近參照（2026-12-23，未 commit／部署）**：
+  - 需求：地名常同名，應優先目前區域、其他區域作參考；完全找不到時以鄰近可搜尋位置替代並註明「無法查找、以鄰近為參照」。
+  - `src/services/nominatim.ts`：`NominatimSearchContext { region?, near? }` 與 `search(query, context?)`；有 context 時快取 key 含區域／nearest；`rankByContext` 將名稱／displayName 含區域名稱或距 near 50 km 內的結果標 `regionMatched: true` 排前，其他標 false 排後；Nominatim 加 `viewbox`（`bounded=0`）偏好、Photon 帶 `lat`／`lon`；fallback 後仍無結果時 `buildApproximateResult` 產生 `approximate`／`notice`：有 near 用住宿／中心座標、無 near 查區域中心；`notice` 如「查無『X』；以區域『池上』附近座標為鄰近參照，請確認實際位置」。`rankByContext`／`coordDistanceKm` 匯出供測試。
+  - `src/ui/app.ts`：住宿／景點／當日往返搜尋與步驟 5 OSM 搜尋、AI 匯入逐景點查座標都帶入目前段 `destinationName` 與住宿座標作為 context；`renderSearchResults` 顯示「區域內」「其他區域（參考）」「無法查找・以鄰近為參照」badge；提示文字更新。
+  - `src/ui/coordinateSearch.ts`：搜尋結果顯示區域內／其他區域參考／鄰近參照 badge，`displayName` 顯示通知，選取後狀態列標「已帶入鄰近參照（無法查找）」；提示文字更新。
+  - 測試：`nominatim.test.ts` 新增同名區域優先、near 排序與 viewbox、查無 near 參照、查無區域中心參照；30 files、426 tests passed；`tsc`、`build`、`smoke` 通過。
+  - 文件：`SchedMyTour-spec-Gemini.md`、`README.md`、skill 同步。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。
