@@ -338,6 +338,9 @@
   - 未變更（設計取捨）：C4 跨日 Transfer 兩天都計入為既有規格明訂；錨點動態切換時既有實填 `actualTravelFromAnchorMinutes` 仍優先（使用者可清除重填）；`ui/places.ts` 分配建議仍以當日住宿為基準。
   - 線上部署：`sw.js` BUILD_ID `0.2.0-74-fd790db`；手機無線偵錯 `192.168.1.104:43385` 已連線，但量測時手機鎖定/休眠、頁面僅載入到舊快取模組，未做實機操作驗證。
 
+- [已做] **C7 跨區移動長腿由警告降級為提醒（2026-12-23，未 commit／部署）**：
+  - `src/check/route.ts`：C7 第 2 項「單一腿過長（跨區移動）」`severity` 由 `warning` 改為 `info`，訊息改「跨區移動偏長，僅提醒（可考慮拆日或調整順序）」；`route.test.ts` 跨區案例改驗 `info`／僅提醒；規格 C7 第 2 項與費用說明、README 同步。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。

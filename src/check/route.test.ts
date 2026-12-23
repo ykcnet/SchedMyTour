@@ -264,7 +264,8 @@ describe('C7 行程合理性', () => {
     expect(longLeg).toBeDefined();
     expect(longLeg!.message).toContain('東京景點');
     expect(longLeg!.message).toContain('京都景點');
-    expect(longLeg!.severity).toBe('warning');
+    expect(longLeg!.message).toContain('僅提醒');
+    expect(longLeg!.severity).toBe('info');
     // 東京景點靠近前日住宿、京都景點靠近當日住宿 → 皆不應被 C8 判為座標查錯
     expect(detectCoordAnomalies(trip)).toEqual([]);
   });

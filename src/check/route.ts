@@ -294,9 +294,9 @@ export function checkRouteReasonableness(trip: Trip): CheckResult[] {
             : `實填 ${Math.round(longLeg.minutesUsed)} 分鐘（直線粗估約 ${Math.round(longLeg.estimatedMinutes)} 分鐘）`;
           out.push({
             code: 'C7',
-            severity: 'warning',
+            severity: 'info',
             step: 5,
-            message: `「${longLeg.fromLabel} → ${longLeg.toLabel}」約 ${formatKm(longLeg.distanceKm)} km、${timeText}，跨區移動偏長，可考慮拆日或調整順序`,
+            message: `「${longLeg.fromLabel} → ${longLeg.toLabel}」約 ${formatKm(longLeg.distanceKm)} km、${timeText}，跨區移動偏長，僅提醒（可考慮拆日或調整順序）`,
             segmentId: seg.id,
             date,
           });

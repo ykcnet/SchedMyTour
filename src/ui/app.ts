@@ -2756,7 +2756,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           }
           for (const r of c7) {
             dayBox.append(
-              el('div', { class: 'field-hint' }, el('span', { class: 'badge sev-warning' }, r.code), ` ${r.message}`),
+              el(
+                'div',
+                { class: 'field-hint' },
+                el('span', { class: `badge sev-${r.severity}` }, r.code),
+                ` ${r.message}`,
+              ),
             );
           }
           for (const r of previewInfo.boundaryByDate.get(day.date) ?? []) {
