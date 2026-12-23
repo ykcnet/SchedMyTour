@@ -2651,6 +2651,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         const list = el('ol', { class: 'detail-list' });
         // 同一天若有手動景點，重匯排序會把 AI 景點接在手動景點後；當日首個 AI 景點的 generic 交通時間不會套用
         const hasManualOnDate =
+          !ai.clearExisting &&
           day.segmentId !== null &&
           day.segmentId !== undefined &&
           trip.segments.some(

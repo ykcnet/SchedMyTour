@@ -316,6 +316,19 @@ describe('AI 行程 Markdown 解析（固定模板）', () => {
     expect(c!.notes).toContain('路線：上野站 → 飯店');
     expect(parsed.warnings).toEqual([]);
   });
+
+  it('交通時間關鍵字：火車、高鐵、計程車、船', () => {
+    const parsed = parseAiItineraryMarkdown(
+      [
+        '## 2027-02-03（三）東京',
+        '1. A 東京（停留 30 分，火車 30 分）',
+        '2. B 東京（停留 30 分，高鐵 20 分）',
+        '3. C 東京（停留 30 分，計程車 10 分）',
+        '4. D 東京（停留 30 分，船 15 分）',
+      ].join('\n'),
+    );
+    expect(parsed.days[0]!.places.map((p) => p.travelMinutes)).toEqual([30, 20, 10, 15]);
+  });
 });
 
 describe('AI 行程對應段與匯入', () => {

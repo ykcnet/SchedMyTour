@@ -39,6 +39,10 @@ describe('導航系統 URL 與座標轉換', () => {
     expect(gcj02ToBd09({ lat: 39.9101, lng: 116.4037 }).lat).toBeCloseTo(39.9165, 3);
     expect(wgs84ToGcj02(TOKYO)).toEqual(TOKYO);
     expect(wgs84ToBd09(TOKYO)).toEqual(TOKYO);
+    // 台灣使用 WGS84，不做偏移
+    const taipei = { lat: 25.033, lng: 121.5654 };
+    expect(wgs84ToGcj02(taipei)).toEqual(taipei);
+    expect(wgs84ToBd09(taipei)).toEqual(taipei);
   });
 
   it('文字查詢 URL：Google／高德／百度', () => {

@@ -209,6 +209,7 @@ export function createNominatimClient(options: NominatimClientOptions = {}): Nom
     options.sleep ?? ((ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)));
   let lastRequestAt = Number.NEGATIVE_INFINITY;
   let queue: Promise<void> = Promise.resolve();
+  const verifiedEmptyKeys = new Set<string>();
 
   async function fetchJsonData(url: string): Promise<unknown | null> {
     const controller = new AbortController();
@@ -255,8 +256,10 @@ export function createNominatimClient(options: NominatimClientOptions = {}): Nom
     const fallbackEnabled = options.enableFallbacks === true;
     const key = nominatimCacheKey(trimmed);
     const cached = options.cache?.get(key);
-    // 備援開啟時，舊版快取的「空結果」不阻擋重新嘗試 Photon／ArcGIS
-    if (cached && (cached.length > 0 || !fallbackEnabled)) return { status: 'ok', results: cached };
+    // 舊版快取的空結果第一次會重試 Photon／ArcGIS；本次已確認無結果則記在 verifiedEmptyKeys 避免重複查詢
+    if (cached && (cached.length > 0 || !fallbackEnabled || verifiedEmptyKeys.has(key))) {
+      return { status: 'ok', results: cached };
+    }
 
     const wait = lastRequestAt + minIntervalMs - now();
     if (wait > 0) await sleep(wait);
@@ -301,6 +304,7 @@ export function createNominatimClient(options: NominatimClientOptions = {}): Nom
     }
     if (primary.status === 'ok') {
       options.cache?.set(key, []);
+      verifiedEmptyKeys.add(key);
       return primary;
     }
     return primary;

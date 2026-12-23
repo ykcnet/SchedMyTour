@@ -26,6 +26,8 @@ function round6(value: number): number {
 }
 
 function outOfChina(lat: number, lng: number): boolean {
+  // 台灣使用 WGS84，不做中國大陸 GCJ-02／BD-09 偏移
+  if (lat >= 21.5 && lat <= 25.5 && lng >= 119 && lng <= 122.5) return true;
   return lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271;
 }
 

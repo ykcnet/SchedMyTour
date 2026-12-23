@@ -113,7 +113,25 @@ function isValidParsed(parsed: unknown): boolean {
       if (typeof pl.name !== 'string' || typeof pl.notes !== 'string') return false;
       if (pl.stayMinutes !== null && typeof pl.stayMinutes !== 'number') return false;
       if (typeof pl.mustVisit !== 'boolean') return false;
-      if (pl.ticketPrice !== null && typeof pl.ticketPrice !== 'object') return false;
+      if (pl.ticketPrice !== null) {
+        if (typeof pl.ticketPrice !== 'object') return false;
+        const ticket = pl.ticketPrice as Record<string, unknown>;
+        if (
+          typeof ticket.amount !== 'number' ||
+          !Number.isFinite(ticket.amount) ||
+          ticket.amount < 0 ||
+          typeof ticket.currency !== 'string'
+        ) {
+          return false;
+        }
+      }
+      if (pl.earliestArrivalTime !== undefined && typeof pl.earliestArrivalTime !== 'string') return false;
+      for (const key of ['travelMinutes', 'fromAnchorMinutes', 'toAnchorMinutes'] as const) {
+        const value = pl[key];
+        if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+          return false;
+        }
+      }
     }
   }
   return true;

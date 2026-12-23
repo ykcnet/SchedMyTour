@@ -1,5 +1,5 @@
 import { estimateTravelMinutes, haversineKm, isValidCoord } from '../check/geo';
-import { addDays, segmentScheduleDates } from '../model/dates';
+import { addDays, isValidLocalDate, segmentScheduleDates } from '../model/dates';
 import type { Coord, LocalDate, NavigationProvider, Place, Segment, Trip } from '../model/types';
 import { navigationTransitUrl, normalizeNavigationProvider } from './navigation';
 
@@ -71,6 +71,7 @@ function previousNightLodging(trip: Trip, date: LocalDate, current: Segment): { 
     const lodging = segment.lodging;
     if (!lodging || !isValidCoord(lodging.coord)) continue;
     if (current.lodging?.id === lodging.id) continue;
+    if (!isValidLocalDate(lodging.checkIn) || !isValidLocalDate(lodging.checkOut)) continue;
     if (!(lodging.checkIn <= prevDate && prevDate < lodging.checkOut)) continue;
     return { coord: lodging.coord, name: lodging.name };
   }

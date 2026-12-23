@@ -334,6 +334,8 @@
   - AI 匯入清除舊景點：`AiImportOptions.clearExisting` 與 `AiImportState.clearExisting`（不持久化）；勾選後先清空本行程所有段與候選池既有景點（含手動），新檔 ready 景點全部以新 id 建立並重排 order；diff 全部舊景點列 deleted（候選池日期空字串），預覽顯示「將刪除的既有景點（全部清除）」；與 replaceUnmarked 互斥，無 ready 景點仍不清除。`src/ui/aiItinerary.ts`／`app.ts`／`aiImportDraft.ts`／測試與 smoke（預覽 checkbox 勾選／取消提示）通過。
   - 其他：AI 路線 parser 交通方式新增腳踏車／單車／機車／摩托車／接駁車（花東 md 的「搭腳踏車」可解析），`docs/ai-itinerary-prompt.md`／skill 交通方式清單同步。
   - 測試：30 files、423 tests passed；`tsc`、`build`、`smoke` 通過；文件 `SchedMyTour-spec-Gemini.md`／`README.md`／skill 同步。
+  - critic 審查後修正：`clearExisting` 時預覽交通不再誤標「未套用（前有手動景點）」；`GENERIC_TRAVEL_RE`／`stripTravelPrefix` 補火車、高鐵、計程車、船（與 skill 清單一致）；`previousNightLodging` 先驗證住宿日期格式；高德／百度座標轉換排除台灣（維持 WGS84）；Nominatim 備援空結果以 session 內 `verifiedEmptyKeys` 避免重複查詢；`aiImportDraft` 驗證 ticketPrice／最早抵達／交通分鐘欄位型別；補關鍵字與台灣座標測試（30 files、424 tests passed）。
+  - 未變更（設計取捨）：C4 跨日 Transfer 兩天都計入為既有規格明訂；錨點動態切換時既有實填 `actualTravelFromAnchorMinutes` 仍優先（使用者可清除重填）；`ui/places.ts` 分配建議仍以當日住宿為基準。
 
 ## 下一步（使用者操作）
 

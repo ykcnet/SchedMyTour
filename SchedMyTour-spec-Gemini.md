@@ -79,7 +79,7 @@
 | `totalBudget` | 總預算上限（選填，以主要幣別計，為**整趟行程所有人合計**金額；涵蓋住宿、城市間交通與已分配景點的門票，口徑見 4.7 C5） |
 | `dailyMaxMinutes` | 每日合理活動時數上限（選填，`number | null`；`undefined`／`null` 表示**不設限**，不執行 C4 每日上限檢查；建立新行程預設 `600` 即 10 小時，可在步驟 2 清空儲存為 `null`；C7 路線合理性在未設上限時以預設 600 分鐘估算） |
 | `dayStartTime` | 每日活動起始時間（選填，`HH:mm`，預設 `09:00`；供 C6 推算景點預估時段） |
-| `navigationProvider` | 導航系統（選填，`google`／`amap`／`baidu`，未設定視為 `google`）：景點、市區交通、住宿、城市間交通與 Markdown／ICS 匯出的導航連結共用；`amap`（高德）與 `baidu`（百度）會把 OSM 的 WGS84 座標自動轉換為 GCJ-02／BD-09 |
+| `navigationProvider` | 導航系統（選填，`google`／`amap`／`baidu`，未設定視為 `google`）：景點、市區交通、住宿、城市間交通與 Markdown／ICS 匯出的導航連結共用；`amap`（高德）與 `baidu`（百度）會把中國大陸 OSM 的 WGS84 座標自動轉換為 GCJ-02／BD-09（台灣與境外座標維持 WGS84 不偏移） |
 | `segments` | 段列表（依日期排序） |
 | `transfers` | 城市間交通記錄列表（包含去程、段間移動、回程） |
 
