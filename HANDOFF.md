@@ -1,7 +1,7 @@
 # schedmytour HANDOFF
 
 > 更新：2026-12-18｜AI 匯入草稿持久化、步驟 5 檢查摘要、C7 行程合理性、C8 座標異常偵測、AI 匯入預覽提示、版本序顯示皆已提交並部署（`76c1167`，workflow `50218453864`）。
-> 最新功能：AI 行程提示詞新增交通路線格式（`- 交通：從…搭…約 N 分鐘；路線：…`）並保留路線備註已上線（`3df926c`，v0.2.0・版本序 71）；前次：可選擇導航系統（Google Maps／高德地圖／百度地圖，含 WGS84 座標轉換）（`f7ceea3`，版本序 69）、步驟 5 匯入 AI 行程自動捲到「選擇 .md 檔」、浮動「↑ 回到上方」按鈕（`db950bc`，版本序 67）、步驟 5 每日景點顯示預估時間、當日往返日 C7 交通過高降級為提醒（`25c8217`，版本序 65）、景點最早抵達時間重匯保留＋前言班機抵達時間解析、城市間交通與住宿輸出附 Google Maps 導航（`ba3fc62`，版本序 63）、景點「編輯／新增」表單開啟後自動捲入畫面（`9418c3d`，版本序 61）、景點「最早抵達時間」與 AI 行程「最快 11:30 以後抵達」解析（C9／C6／行程估算不會早於此時間）（`8fc42cf`，版本序 59）、捷運（地鐵）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析（`c7d0193`，版本序 57）、每日活動時數上限留空＝不設限（`d6b02f5`，版本序 55）、尾段回程日納入排程＋首末日 C9 抵達／出發衝突檢查＋AI 日期標題變體解析（`8b6722b`，版本序 53）、PWA 圖示改紅色地圖釘並收窄寬度（`5421ab8`，版本序 51）、AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
+> 最新功能：搜尋備援 Photon／ArcGIS、隔日跨區前日住宿錨點、AI 匯入可清除全部舊景點已上線（`fd790db`，v0.2.0・版本序 74）；前次：AI 行程提示詞新增交通路線格式（`- 交通：從…搭…約 N 分鐘；路線：…`）並保留路線備註（`3df926c`，版本序 71）、可選擇導航系統（Google Maps／高德地圖／百度地圖，含 WGS84 座標轉換）（`f7ceea3`，版本序 69）、步驟 5 匯入 AI 行程自動捲到「選擇 .md 檔」、浮動「↑ 回到上方」按鈕（`db950bc`，版本序 67）、步驟 5 每日景點顯示預估時間、當日往返日 C7 交通過高降級為提醒（`25c8217`，版本序 65）、景點最早抵達時間重匯保留＋前言班機抵達時間解析、城市間交通與住宿輸出附 Google Maps 導航（`ba3fc62`，版本序 63）、景點「編輯／新增」表單開啟後自動捲入畫面（`9418c3d`，版本序 61）、景點「最早抵達時間」與 AI 行程「最快 11:30 以後抵達」解析（C9／C6／行程估算不會早於此時間）（`8fc42cf`，版本序 59）、捷運（地鐵）交通方式、景點 OSM 搜尋帶入座標、AI 行程 Markdown 交通時間解析（`c7d0193`，版本序 57）、每日活動時數上限留空＝不設限（`d6b02f5`，版本序 55）、尾段回程日納入排程＋首末日 C9 抵達／出發衝突檢查＋AI 日期標題變體解析（`8b6722b`，版本序 53）、PWA 圖示改紅色地圖釘並收窄寬度（`5421ab8`，版本序 51）、AI 行程重新匯入差異預覽與取代舊版（`05b8b76`，版本序 49）、Google Maps 分享短連結無法展開時以分享標題查 Nominatim 定位（`c90928e`，版本序 41）、候選池批次操作（`b830477`，版本序 39）、標籤延伸到步驟 8 總覽與 Markdown 輸出（`b76ccd4`，版本序 38）、標籤批次編輯（`3f6882a`，版本序 37）、PWA 圖示與頁面預覽 meta（`e1b9db8`，版本序 36）；工作目錄乾淨；網站：https://ykcnet.github.io/SchedMyTour/（路徑大小寫敏感）
 
 ## 目前狀態
 
@@ -328,7 +328,7 @@
   - 測試：30 files、417 tests passed；`tsc`、`build`、`smoke` 通過。
   - 線上部署：`sw.js` BUILD_ID `0.2.0-71-3df926c`；已把更新後提示詞另存到手機 `/sdcard/Download/ai-itinerary-prompt-v2.md`（原 `ai-itinerary-prompt.md` 保留未覆寫）。
 
-- [已做] **搜尋備援 Photon／ArcGIS、隔日跨區前日住宿錨點、AI 匯入清除舊景點（2026-12-23，未 commit／部署）**：
+- [已做] **搜尋備援 Photon／ArcGIS、隔日跨區前日住宿錨點、AI 匯入清除舊景點（2026-12-23，已部署 `b5f7e5b`／修正 `fd790db`／版本序 74）**：
   - 住宿／景點／AI 座標搜尋：`src/services/nominatim.ts` 新增 `enableFallbacks`（App 的 `getNominatimClient` 啟用）；Nominatim 無結果或不可用（含 429／逾時／網路錯誤）時，以 Photon（`photon.komoot.io`）與 ArcGIS World Geocoder 補查並合併去重；Photon 映射 `osm_key`／`osm_value` 分類，ArcGIS 映射地址與 `PlaceName`；舊版空快取不阻擋備援，空陣列仍快取供非備援模式。UI 提示同步；`nominatim.test.ts` 補 Photon、ArcGIS 備援測試。
   - 隔日跨區前日住宿錨點：`src/ui/transit.ts` 新增 `dayAnchors`／`nearestDayAnchor`：一般日起點為當日住宿，但若前一晚住不同住宿且當日首個有座標景點離前日住宿較近（如 12/26 先在池上玩再移動新城），起點改用「前日住宿」，終點仍為當日住宿；當日往返日仍以中心為起終點。`buildDayTransitLegs`、`check/dayTiming.ts`、`check/engine.ts` C4、`check/route.ts` C7／C8（最近錨點判斷）、`src/ui/app.ts` 步驟 5 每日景點距離（顯示「距前日住宿」）全部串接；跨區長腿自然觸發 C7 跨區移動警告、C4/C6 起算時間正確。`transit.test.ts`／`route.test.ts` 補跨區案例。
   - AI 匯入清除舊景點：`AiImportOptions.clearExisting` 與 `AiImportState.clearExisting`（不持久化）；勾選後先清空本行程所有段與候選池既有景點（含手動），新檔 ready 景點全部以新 id 建立並重排 order；diff 全部舊景點列 deleted（候選池日期空字串），預覽顯示「將刪除的既有景點（全部清除）」；與 replaceUnmarked 互斥，無 ready 景點仍不清除。`src/ui/aiItinerary.ts`／`app.ts`／`aiImportDraft.ts`／測試與 smoke（預覽 checkbox 勾選／取消提示）通過。
@@ -336,6 +336,7 @@
   - 測試：30 files、423 tests passed；`tsc`、`build`、`smoke` 通過；文件 `SchedMyTour-spec-Gemini.md`／`README.md`／skill 同步。
   - critic 審查後修正：`clearExisting` 時預覽交通不再誤標「未套用（前有手動景點）」；`GENERIC_TRAVEL_RE`／`stripTravelPrefix` 補火車、高鐵、計程車、船（與 skill 清單一致）；`previousNightLodging` 先驗證住宿日期格式；高德／百度座標轉換排除台灣（維持 WGS84）；Nominatim 備援空結果以 session 內 `verifiedEmptyKeys` 避免重複查詢；`aiImportDraft` 驗證 ticketPrice／最早抵達／交通分鐘欄位型別；補關鍵字與台灣座標測試（30 files、424 tests passed）。
   - 未變更（設計取捨）：C4 跨日 Transfer 兩天都計入為既有規格明訂；錨點動態切換時既有實填 `actualTravelFromAnchorMinutes` 仍優先（使用者可清除重填）；`ui/places.ts` 分配建議仍以當日住宿為基準。
+  - 線上部署：`sw.js` BUILD_ID `0.2.0-74-fd790db`；手機無線偵錯 `192.168.1.104:43385` 已連線，但量測時手機鎖定/休眠、頁面僅載入到舊快取模組，未做實機操作驗證。
 
 ## 下一步（使用者操作）
 
