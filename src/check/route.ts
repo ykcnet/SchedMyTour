@@ -2,7 +2,12 @@ import { segmentScheduleDates } from '../model/dates';
 import { DEFAULT_DAILY_MAX_MINUTES } from '../model/factories';
 import type { CheckResult, Coord, LocalDate, Place, Segment, Trip } from '../model/types';
 import { applyAiItineraryImport, type AiImportOptions, type ResolvedAiDay } from '../ui/aiItinerary';
-import { buildDayTransitLegs, summarizeDayTransit } from '../ui/transit';
+import {
+  buildDayTransitLegs,
+  dayAnchors,
+  nearestDayAnchor,
+  summarizeDayTransit,
+} from '../ui/transit';
 import { checkC9 } from './boundary';
 import { estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
 
@@ -118,11 +123,14 @@ export function detectCoordAnomalies(trip: Trip): CheckResult[] {
       const dayTrip = seg.dayTrips.find((d) => d.date === date);
       // 中心座標無效時 C3 已警告並略過，C8 不退回住宿錨點避免誤報遠景點
       if (dayTrip && !isValidCoord(dayTrip.centerCoord)) continue;
-      const anchor = dayAnchor(seg, date);
       const places = dayPlacesWithCoord(seg, date);
       if (places.length === 0) continue;
       for (const place of places) {
         const others = places.filter((p) => p.id !== place.id).map((p) => p.coord);
+        const nearest = nearestDayAnchor(trip, seg, date, place.coord);
+        const anchor: DayAnchor | null = nearest
+          ? { coord: nearest.anchor.coord, label: nearest.anchor.label }
+          : null;
         const anomaly = detectCoordAnomaly(anchor, others, place.coord);
         if (!anomaly) continue;
         out.push({
@@ -173,11 +181,11 @@ function reverseSegment(nodes: ReorderNode[], from: number, to: number): Reorder
   return result;
 }
 
-function twoOpt(nodes: ReorderNode[], fixedEnds: boolean): ReorderNode[] {
+function twoOpt(nodes: ReorderNode[], fixedStart: boolean, fixedEnd: boolean): ReorderNode[] {
   let best = nodes;
   let bestCost = pathMinutes(best);
-  const lo = fixedEnds ? 1 : 0;
-  const hi = fixedEnds ? best.length - 2 : best.length - 1;
+  const lo = fixedStart ? 1 : 0;
+  const hi = fixedEnd ? best.length - 2 : best.length - 1;
   let improved = true;
   while (improved) {
     improved = false;
@@ -200,16 +208,20 @@ function twoOpt(nodes: ReorderNode[], fixedEnds: boolean): ReorderNode[] {
  * 以直線距離粗估（不含實填，因實填綁定當前順序）比較「目前順序」與 2-opt 最佳化順序；
  * 景點數少才做，回 null 表示不需／無法判斷。
  */
-export function suggestOrder(anchor: Coord | null, places: Place[]): ReorderSuggestion | null {
+export function suggestOrder(
+  anchor: Coord | null,
+  places: Place[],
+  endAnchor: Coord | null = anchor,
+): ReorderSuggestion | null {
   const n = places.length;
   if (n < 2 || n > C7_REORDER_MAX_PLACES) return null;
   const nodes: ReorderNode[] = [];
   if (anchor) nodes.push({ name: '', coord: anchor });
   for (const p of places) nodes.push({ name: p.name, coord: p.coord });
-  if (anchor) nodes.push({ name: '', coord: anchor });
+  if (endAnchor) nodes.push({ name: '', coord: endAnchor });
 
   const current = pathMinutes(nodes);
-  const optimized = twoOpt(nodes, anchor !== null);
+  const optimized = twoOpt(nodes, anchor !== null, endAnchor !== null);
   const optimizedCost = pathMinutes(optimized);
   if (optimizedCost >= current - 1e-9) return null;
   return {
@@ -231,9 +243,10 @@ export function dayTransitMinutes(
   const summary = summarizeDayTransit(legs);
   const dayTrip = segment.dayTrips.find((d) => d.date === date);
   const roundTrip = dayTrip && isNonNegativeNumber(dayTrip.roundTripMinutes) ? dayTrip.roundTripMinutes : 0;
+  const anchors = dayAnchors(trip, segment, date);
   return {
     minutes: (summary?.totalMinutes ?? 0) + roundTrip,
-    hasAnchor: dayAnchor(segment, date) !== null,
+    hasAnchor: anchors.start !== null || anchors.end !== null,
   };
 }
 
@@ -291,7 +304,12 @@ export function checkRouteReasonableness(trip: Trip): CheckResult[] {
       }
 
       // 3. 順序折返（直線粗估，不含實填）
-      const suggestion = suggestOrder(dayAnchor(seg, date)?.coord ?? null, places);
+      const anchors = dayAnchors(trip, seg, date);
+      const suggestion = suggestOrder(
+        anchors.start?.coord ?? null,
+        places,
+        anchors.end?.coord ?? null,
+      );
       if (suggestion) {
         const save = suggestion.currentMinutes - suggestion.optimizedMinutes;
         if (save >= C7_REORDER_SAVE_MINUTES && save >= suggestion.currentMinutes * C7_REORDER_SAVE_RATIO) {

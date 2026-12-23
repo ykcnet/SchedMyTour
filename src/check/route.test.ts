@@ -238,6 +238,37 @@ describe('C7 行程合理性', () => {
     expect(results.some((r) => r.date === '2026-04-02' && r.message.includes('跨區移動'))).toBe(false);
   });
 
+  it('隔日跨區旅遊：前日住宿→當日首景點短腿，池上/東京景點→新區景點長腿產生跨區警告；C8 以最近錨點不誤報', () => {
+    const trip = makeTrip();
+    const seg2 = trip.segments[1]!;
+    seg2.places = [
+      createPlace({
+        segmentId: seg2.id,
+        name: '東京景點',
+        coord: { lat: 35.6815, lng: 139.7673 },
+        assignedDate: '2026-04-04',
+        order: 1,
+        stayMinutes: 30,
+      }),
+      createPlace({
+        segmentId: seg2.id,
+        name: '京都景點',
+        coord: { lat: 34.9875, lng: 135.7592 },
+        assignedDate: '2026-04-04',
+        order: 2,
+        stayMinutes: 30,
+      }),
+    ];
+    const c7 = checkRouteReasonableness(trip);
+    const longLeg = c7.find((r) => r.date === '2026-04-04' && r.message.includes('跨區移動'));
+    expect(longLeg).toBeDefined();
+    expect(longLeg!.message).toContain('東京景點');
+    expect(longLeg!.message).toContain('京都景點');
+    expect(longLeg!.severity).toBe('warning');
+    // 東京景點靠近前日住宿、京都景點靠近當日住宿 → 皆不應被 C8 判為座標查錯
+    expect(detectCoordAnomalies(trip)).toEqual([]);
+  });
+
   it('當日往返日估計交通偏高由警告降級為提醒；一般日仍為警告', () => {
     const normal = chainTrip(LOOP, { lat: 0, lng: 0 });
     const normalHigh = checkRouteReasonableness(normal).find((r) => r.message.includes('估計市區交通'));

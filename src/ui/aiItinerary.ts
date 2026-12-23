@@ -38,12 +38,12 @@ function appendNote(place: AiPlacePlan, text: string): void {
 
 /** 交通工具／步行等 generic 交通關鍵字（交通、車程、步行、捷運、地鐵、巴士、公車、開車、的士） */
 const GENERIC_TRAVEL_RE =
-  /^(?:約\s*)?(?:交通(?:時間)?|車程|步行|捷運|地鐵|港鐵|輕鐵|電車|渡輪|巴士|公車|開車|的士)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:分鐘|分)$/;
+  /^(?:約\s*)?(?:交通(?:時間)?|車程|步行|捷運|地鐵|港鐵|輕鐵|電車|渡輪|巴士|公車|開車|的士|腳踏車|單車|機車|摩托車|接駁車)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:分鐘|分)$/;
 
 /** 住宿／當日往返中心等錨點關鍵字 */
 const ANCHOR_WORDS = '酒店|住宿|住處|飯店|旅館|民宿|當日往返中心';
 const TRANSPORT_WORDS =
-  '(?:(?:步行|搭乘|搭車|開車|轉乘|出發|前往|坐|乘|搭|地鐵|捷運|港鐵|輕鐵|電車|渡輪|巴士|公車|火車|高鐵|計程車|的士|船)\\s*){0,3}';
+  '(?:(?:步行|搭乘|搭車|開車|轉乘|出發|前往|坐|乘|搭|地鐵|捷運|港鐵|輕鐵|電車|渡輪|巴士|公車|火車|高鐵|計程車|的士|腳踏車|單車|機車|摩托車|接駁車|船)\\s*){0,3}';
 
 /** 「從酒店步行約 8 分鐘」→ fromAnchor；子項目與括號 meta 共用 */
 const FROM_ANCHOR_RE = new RegExp(
@@ -64,7 +64,7 @@ function travelMinutesOf(raw: string | undefined): number | null {
 /** 剝除「交通：」「交通時間：」等標籤前綴（沒有前綴時原樣回傳） */
 function stripTravelPrefix(text: string): string {
   const prefixed =
-    /^(?:交通(?:時間)?|車程|步行|捷運|地鐵|港鐵|輕鐵|電車|渡輪|巴士|公車|開車|的士)\s*[:：]\s*(.+)$/.exec(text);
+    /^(?:交通(?:時間)?|車程|步行|捷運|地鐵|港鐵|輕鐵|電車|渡輪|巴士|公車|開車|的士|腳踏車|單車|機車|摩托車|接駁車)\s*[:：]\s*(.+)$/.exec(text);
   return prefixed ? prefixed[1]!.trim() : text;
 }
 
@@ -484,6 +484,8 @@ export interface AiImportOptions {
   replaceUnmarked?: boolean;
   /** 寫入 updatedAt 的時間（僅在有實際變更時） */
   now?: Date;
+  /** 匯入前清除本行程所有既有景點（含手動景點與候選池），再全部以新檔建立 */
+  clearExisting?: boolean;
 }
 
 export type AiImportChangeKind = 'added' | 'updated' | 'unchanged' | 'deleted' | 'skipped';
@@ -681,6 +683,7 @@ export function applyAiItineraryImport(
   options: AiImportOptions = {},
 ): AiImportResult {
   const replaceUnmarked = options.replaceUnmarked === true;
+  const clearExisting = options.clearExisting === true;
   const now = options.now ?? new Date();
 
   // 收集新檔 ready 景點（依序）；無效／無座標／段外計入 skipped
@@ -713,25 +716,36 @@ export function applyAiItineraryImport(
     return { trip: updated, added: 0, updated: 0, deleted: 0, unchanged: 0, skipped, changes };
   }
 
+  // 勾選「匯入前清除舊景點」：先清空本行程所有既有景點（含手動景點、其他段與候選池），新檔成為唯一來源
+  const clearedOldPlaces: Place[] = [];
+  if (clearExisting) {
+    for (const segment of updated.segments) {
+      clearedOldPlaces.push(...segment.places);
+      segment.places = [];
+    }
+  }
+
   // 舊版基準：source === 'ai-import'，或 replaceUnmarked 時「未標記來源且已分配」的既有景點。
   // 同一 key 可能有多筆（舊版重複匯入留下的重複景點）：只沿用第一筆，其餘在下方刪除。
   const oldByKey = new Map<string, Array<{ place: Place; segment: Segment }>>();
   const unassignedOldAi: Place[] = [];
-  for (const segment of trip.segments) {
-    for (const place of segment.places) {
-      const isAi = place.source === 'ai-import';
-      const isUnmarkedAssigned = place.source === undefined && replaceUnmarked && place.assignedDate !== null;
-      if (!isAi && !isUnmarkedAssigned) continue;
-      if (place.assignedDate === null) {
-        // 已標記 AI 來源但被移回候選池的舊景點：重匯時仍視為舊版移除，避免池內舊 AI 景點與新檔重複累積。
-        // 未標記來源的候選池景點（手動）不受影響。
-        if (isAi) unassignedOldAi.push(place);
-        continue;
+  if (!clearExisting) {
+    for (const segment of trip.segments) {
+      for (const place of segment.places) {
+        const isAi = place.source === 'ai-import';
+        const isUnmarkedAssigned = place.source === undefined && replaceUnmarked && place.assignedDate !== null;
+        if (!isAi && !isUnmarkedAssigned) continue;
+        if (place.assignedDate === null) {
+          // 已標記 AI 來源但被移回候選池的舊景點：重匯時仍視為舊版移除，避免池內舊 AI 景點與新檔重複累積。
+          // 未標記來源的候選池景點（手動）不受影響。
+          if (isAi) unassignedOldAi.push(place);
+          continue;
+        }
+        const key = `${place.assignedDate}:${place.name.trim()}`;
+        const list = oldByKey.get(key) ?? [];
+        list.push({ place, segment });
+        oldByKey.set(key, list);
       }
-      const key = `${place.assignedDate}:${place.name.trim()}`;
-      const list = oldByKey.get(key) ?? [];
-      list.push({ place, segment });
-      oldByKey.set(key, list);
     }
   }
   const keptOldIds = new Set<string>();
@@ -807,7 +821,7 @@ export function applyAiItineraryImport(
       continue;
     }
 
-    if (hasManualConflict(trip, np.date, np.name)) {
+    if (!clearExisting && hasManualConflict(trip, np.date, np.name)) {
       skipped++;
       changes.push({
         kind: 'skipped',
@@ -830,8 +844,20 @@ export function applyAiItineraryImport(
     }
   }
 
-  // 舊版 AI 有、新檔沒有（含同 key 的重複舊景點）→ 刪除
+  // 舊版 AI 有、新檔沒有（含同 key 的重複舊景點）→ 刪除；勾選清除舊景點時全部既有景點都列刪除
   let deleted = 0;
+  if (clearExisting) {
+    for (const place of clearedOldPlaces) {
+      deleted++;
+      changes.push({
+        kind: 'deleted',
+        date: place.assignedDate ?? '',
+        name: place.name.trim(),
+        placeId: place.id,
+        summary: [],
+      });
+    }
+  }
   for (const entries of oldByKey.values()) {
     for (const { place } of entries) {
       if (keptOldIds.has(place.id)) continue;

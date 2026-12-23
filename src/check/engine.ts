@@ -26,6 +26,7 @@ import { haversineKm, isValidCoord } from './geo';
 export { WALK_SPEED_KMH, WALK_THRESHOLD_KM, TRANSIT_SPEED_KMH, TRANSIT_WAIT_MINUTES, estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
 import { checkRouteReasonableness, detectCoordAnomalies } from './route';
 import { checkC9 } from './boundary';
+import { dayAnchors } from '../ui/transit';
 import {
   estimateDayArrivals,
   isNonNegativeNumber,
@@ -491,21 +492,17 @@ function checkC4(trip: Trip): CheckResult[] {
         .filter((p) => p.assignedDate === date)
         .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
 
-      const anchorCoord: Coord | null = dayTrip
-        ? isValidCoord(dayTrip.centerCoord)
-          ? dayTrip.centerCoord
-          : null
-        : seg.lodging && isValidCoord(seg.lodging.coord)
-          ? seg.lodging.coord
-          : null;
+      const anchors = dayAnchors(trip, seg, date);
+      const startAnchorCoord: Coord | null = anchors.start ? anchors.start.coord : null;
+      const endAnchorCoord: Coord | null = anchors.end ? anchors.end.coord : null;
 
       let total = 0;
       let missingStay = 0;
 
-      if (anchorCoord && places.length > 0) {
+      if (startAnchorCoord && places.length > 0) {
         const first = places[0]!;
         if (isValidCoord(first.coord)) {
-          total += legMinutes(anchorCoord, first.coord, first.actualTravelFromAnchorMinutes);
+          total += legMinutes(startAnchorCoord, first.coord, first.actualTravelFromAnchorMinutes);
         }
       }
 
@@ -524,10 +521,10 @@ function checkC4(trip: Trip): CheckResult[] {
         }
       }
 
-      if (anchorCoord && places.length > 0) {
+      if (endAnchorCoord && places.length > 0) {
         const last = places[places.length - 1]!;
         if (isValidCoord(last.coord)) {
-          total += legMinutes(last.coord, anchorCoord, last.actualTravelToAnchorMinutes);
+          total += legMinutes(last.coord, endAnchorCoord, last.actualTravelToAnchorMinutes);
         }
       }
 

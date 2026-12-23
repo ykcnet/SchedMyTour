@@ -303,7 +303,7 @@ describe('AI 行程 Markdown 解析（固定模板）', () => {
         '  - 交通：從淺草寺搭地鐵約 8 分鐘；路線：淺草站 → 押上站',
         '3. 上野公園 東京（停留 60 分）',
         '  - 交通：從東京晴空塔搭港鐵約 12 分鐘；路線：押上站 → 上野站',
-        '  - 交通：回住宿搭地鐵約 20 分鐘；路線：上野站 → 飯店',
+        '  - 交通：回住宿搭腳踏車約 20 分鐘；路線：上野站 → 飯店',
       ].join('\n'),
     );
     const [a, b, c] = parsed.days[0]!.places;
@@ -924,6 +924,55 @@ describe('AI 行程重新匯入差異與取代舊版', () => {
     expect(tokyo.source).toBe('ai-import');
     expect(tokyo.actualTravelFromAnchorMinutes).toBeNull();
     expect(tokyo.actualTravelToNextMinutes).toBeNull();
+  });
+
+  it('clearExisting：先清除本行程全部既有景點（含手動與候選池）再匯入；無 ready 景點時不清除', () => {
+    const trip = makeTrip();
+    const seg = trip.segments[0]!;
+    seg.places.push(
+      createPlace({
+        segmentId: seg.id,
+        name: '手動候選',
+        coord: { lat: 35.7, lng: 139.7 },
+        assignedDate: null,
+        order: null,
+      }),
+    );
+    const oldCount = trip.segments.reduce((sum, s) => sum + s.places.length, 0);
+    const result = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [
+        { date: '2026-04-03', places: [{ name: '淺草寺', stayMinutes: 60 }] },
+      ]),
+      { clearExisting: true, now: new Date('2026-05-01T00:00:00Z') },
+    );
+    expect(result.added).toBe(1);
+    expect(result.updated).toBe(0);
+    expect(result.unchanged).toBe(0);
+    expect(result.deleted).toBe(oldCount);
+    const remaining = result.trip.segments.flatMap((s) => s.places);
+    expect(remaining.map((p) => p.name)).toEqual(['淺草寺']);
+    expect(remaining[0]).toMatchObject({
+      assignedDate: '2026-04-03',
+      order: 1,
+      source: 'ai-import',
+    });
+    const deletedChanges = result.changes.filter((c) => c.kind === 'deleted');
+    expect(deletedChanges).toHaveLength(oldCount);
+    expect(deletedChanges.some((c) => c.name === '東京站' && c.date === '2026-04-01')).toBe(true);
+    expect(deletedChanges.some((c) => c.name === '手動候選' && c.date === '')).toBe(true);
+    expect(result.trip.segments[1]!.places).toEqual([]);
+    expect(validateExportFile(buildExportFile([result.trip])).ok).toBe(true);
+
+    const noneReady = applyAiItineraryImport(
+      trip,
+      resolvedDays(trip, [
+        { date: '2026-04-03', places: [{ name: '查無座標', status: 'no-coord' }] },
+      ]),
+      { clearExisting: true },
+    );
+    expect(noneReady.deleted).toBe(0);
+    expect(noneReady.trip.segments.flatMap((s) => s.places)).toHaveLength(oldCount);
   });
 
   it('最早抵達時間：首次匯入寫入、重匯相同不變、只改最早抵達列更新、新檔未提供時保留', () => {

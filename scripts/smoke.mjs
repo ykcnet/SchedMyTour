@@ -382,6 +382,13 @@ try {
   );
   await page.getByRole('button', { name: '解析並查詢座標' }).click();
   await page.waitForSelector('.ai-import-panel button:has-text("確認套用")', { timeout: 15000 });
+  const clearExistingBox = page.locator('.ai-import-panel input[name="clearExisting"]');
+  if ((await clearExistingBox.count()) !== 1) throw new Error('AI 匯入預覽缺少清除舊景點選項');
+  if (await clearExistingBox.isChecked()) throw new Error('清除舊景點選項預設應未勾選');
+  await clearExistingBox.check();
+  await page.waitForSelector('.ai-import-panel .field-hint:has-text("已勾選：將先刪除全部")');
+  await page.locator('.ai-import-panel input[name="clearExisting"]').uncheck();
+  await page.waitForSelector('.ai-import-panel .field-hint:has-text("未勾選：保留手動景點")');
 
   log('步驟 5：切到其他步驟再回步驟 5，驗證 AI 匯入草稿卡片');
   await navTo('檢查');

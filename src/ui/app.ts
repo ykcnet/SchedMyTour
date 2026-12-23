@@ -113,7 +113,6 @@ import {
   applyTagsToPlaces,
   assignPlacesToDate,
   buildPlaceUpsert,
-  dayAnchor,
   distanceToAnchor,
   formatOpeningHoursText,
   movePlaceToDay,
@@ -147,6 +146,7 @@ import {
 import {
   buildLegActualUpdate,
   buildSegmentTransitDays,
+  nearestDayAnchor,
   type ActualField,
   type TransitLeg,
 } from './transit';
@@ -202,7 +202,7 @@ function getNominatimClient(): ReturnType<typeof createNominatimClient> {
     } catch {
       cache = undefined;
     }
-    nominatimClientInstance = createNominatimClient({ cache });
+    nominatimClientInstance = createNominatimClient({ cache, enableFallbacks: true });
   }
   return nominatimClientInstance;
 }
@@ -2336,6 +2336,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       progress: { done: 0, total: 0 },
       error: null,
       replaceUnmarked: false,
+      clearExisting: false,
     };
     pendingScrollSelector = '.ai-import-panel .file-btn';
     clearMessages();
@@ -2383,6 +2384,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       progress: { done: 0, total },
       error: null,
       replaceUnmarked: false,
+      clearExisting: false,
     };
     render();
 
@@ -2420,6 +2422,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           progress: { done: i + 1, total },
           error: null,
           replaceUnmarked: false,
+          clearExisting: false,
         };
         render();
       }
@@ -2433,6 +2436,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         progress: { done: total, total },
         error: null,
         replaceUnmarked: false,
+        clearExisting: false,
       };
       render();
     })();
@@ -2460,7 +2464,10 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const trip = currentTrip();
     if (!ai || ai.phase !== 'preview' || !ai.planned || !trip) return;
     const resolvedDays = buildResolvedDays(ai);
-    const result = applyAiItineraryImport(trip, resolvedDays, { replaceUnmarked: ai.replaceUnmarked });
+    const result = applyAiItineraryImport(trip, resolvedDays, {
+      replaceUnmarked: ai.replaceUnmarked,
+      clearExisting: ai.clearExisting,
+    });
     const { trip: updated, added, updated: updatedCount, deleted, skipped } = result;
     if (added === 0 && updatedCount === 0 && deleted === 0) {
       state.aiImport = {
@@ -2579,7 +2586,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'p',
           {},
-          `解析完成：共 ${ai.progress.total} 個景點，正在用 OSM（Nominatim）查詢座標… 已完成 ${ai.progress.done} / ${ai.progress.total}`,
+          `解析完成：共 ${ai.progress.total} 個景點，正在用 OSM（Nominatim，查無結果自動備援 Photon／ArcGIS）查詢座標… 已完成 ${ai.progress.done} / ${ai.progress.total}`,
         ),
         el('p', { class: 'field-hint' }, '每次查詢至少間隔 1.1 秒，景點較多時請稍候；已查過的關鍵字會用快取。'),
         el(
@@ -2606,8 +2613,12 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     const planned = ai.planned ?? [];
     const resolvedDays = buildResolvedDays(ai);
     // 計算本次 diff（新增／更新／刪除／不變／略過）與模擬套用後的最終 trip（不寫入行程）
-    const diff = applyAiItineraryImport(trip, resolvedDays, { replaceUnmarked: ai.replaceUnmarked });
-    const previewInfo = buildAiPreviewInfo(trip, resolvedDays, { replaceUnmarked: ai.replaceUnmarked });
+    const importOptions = {
+      replaceUnmarked: ai.replaceUnmarked,
+      clearExisting: ai.clearExisting,
+    };
+    const diff = applyAiItineraryImport(trip, resolvedDays, importOptions);
+    const previewInfo = buildAiPreviewInfo(trip, resolvedDays, importOptions);
     // 同一天同名景點可能重複（第一筆新增／更新、第二筆略過）：依 changes 產生順序以佇列配對，避免後面的略過覆蓋前面的狀態
     const changeQueues = new Map<string, AiImportChange[]>();
     for (const c of diff.changes) {
@@ -2762,16 +2773,52 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       dayNodes.push(dayBox);
     }
 
+    const existingPlacesCount = trip.segments.reduce((sum, segment) => sum + segment.places.length, 0);
     box.append(
       el(
         'p',
         { class: 'meta' },
-        `新增 ${diff.added}、更新 ${diff.updated}、刪除 ${diff.deleted}、不變 ${diff.unchanged}${diff.skipped > 0 ? `、略過 ${diff.skipped}` : ''}；以新檔取代舊版 AI 匯入景點；手動景點保留。`,
+        `新增 ${diff.added}、更新 ${diff.updated}、刪除 ${diff.deleted}、不變 ${diff.unchanged}${diff.skipped > 0 ? `、略過 ${diff.skipped}` : ''}；${
+          ai.clearExisting
+            ? `匯入前清除本行程所有既有景點（含手動景點與候選池），新檔內容將成為唯一清單。`
+            : '以新檔取代舊版 AI 匯入景點；手動景點保留。'
+        }`,
       ),
     );
 
+    if (existingPlacesCount > 0) {
+      box.append(
+        el(
+          'label',
+          { class: 'field' },
+          el('input', {
+            type: 'checkbox',
+            name: 'clearExisting',
+            checked: ai.clearExisting,
+            onchange: (ev) => {
+              ai.clearExisting = (ev.target as HTMLInputElement).checked;
+              if (ai.clearExisting) ai.replaceUnmarked = false;
+              render();
+            },
+          }),
+          el(
+            'span',
+            { class: 'field-label' },
+            `匯入前先清除本行程所有 ${existingPlacesCount} 個既有景點（含手動景點、其他段與候選池，適合整份重新匯入避免新舊干擾）`,
+          ),
+        ),
+        el(
+          'p',
+          { class: 'field-hint' },
+          ai.clearExisting
+            ? `已勾選：將先刪除全部 ${existingPlacesCount} 個既有景點，再建立新檔景點（預覽下方「將刪除」清單會列出全部）；無法復原，確認套用前請先備份。`
+            : '未勾選：保留手動景點；只取代舊版 AI 匯入景點（可在下方預覽差異）。',
+        ),
+      );
+    }
+
     const unmarked = unmarkedAssignedPlaces(trip);
-    if (unmarked.length > 0) {
+    if (unmarked.length > 0 && !ai.clearExisting) {
       box.append(
         el(
           'label',
@@ -2807,7 +2854,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
         el(
           'div',
           { class: 'card' },
-          el('h4', {}, '將刪除的舊版景點'),
+          el('h4', {}, ai.clearExisting ? '將刪除的既有景點（全部清除）' : '將刪除的舊版景點'),
           el(
             'ul',
             { class: 'detail-list' },
@@ -2965,6 +3012,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                   progress: { done: 0, total: 0 },
                   error: null,
                   replaceUnmarked: false,
+                  clearExisting: false,
                 };
                 clearMessages();
                 handleAiParse(trip, draft.rawText);
@@ -2999,6 +3047,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
                 progress: { done: 0, total: 0 },
                 error: null,
                 replaceUnmarked: false,
+                clearExisting: false,
               };
               clearMessages();
               render();
@@ -3304,7 +3353,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       ),
     );
     children.push(
-      el('p', { class: 'field-hint' }, '按下搜尋才會送出 Nominatim 請求；兩次搜尋至少間隔 1.1 秒，結果會快取。'),
+      el('p', { class: 'field-hint' }, '按下搜尋才會送出 Nominatim 請求；查無結果或不可用時會自動以 Photon／ArcGIS 加強搜尋（民宿等商家較容易找到）。兩次搜尋至少間隔 1.1 秒，結果會快取。'),
     );
     if (state.placeSearch?.segmentId === segment.id) children.push(renderSearchResults(segment));
     if (state.importSegmentId === segment.id) children.push(renderImportPanel(segment));
@@ -3631,7 +3680,6 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     const assigned = activeTag ? filterPlacesByTag(allAssigned, activeTag) : allAssigned;
     const filterActive = activeTag !== null;
-    const anchor = dayAnchor(segment, date);
 
     const box = el(
       'div',
@@ -3722,11 +3770,17 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
     } else {
       const list = el('ol', { class: 'assigned-list' });
       for (const place of assigned) {
-        const distance = distanceToAnchor(segment, date, place.coord);
-        const distanceText =
-          distance === null
-            ? '無中心點'
-            : `距${anchor?.isDayTrip ? '中心點' : '住宿'} ${distance.toFixed(2)} km`;
+        const nearAnchor = nearestDayAnchor(trip, segment, date, place.coord);
+        const anchorPrefix = nearAnchor
+          ? nearAnchor.anchor.kind === 'dayTrip'
+            ? '中心點'
+            : nearAnchor.anchor.kind === 'previous-lodging'
+              ? '前日住宿'
+              : '住宿'
+          : '';
+        const distanceText = nearAnchor
+          ? `距${anchorPrefix} ${nearAnchor.distanceKm.toFixed(2)} km`
+          : '無中心點';
         const stayText =
           typeof place.stayMinutes === 'number' ? `停留 ${place.stayMinutes} 分` : '停留時間未填';
         const timeInfo = placeTimes.get(place.id);

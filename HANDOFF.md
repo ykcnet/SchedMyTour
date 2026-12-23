@@ -328,6 +328,13 @@
   - 測試：30 files、417 tests passed；`tsc`、`build`、`smoke` 通過。
   - 線上部署：`sw.js` BUILD_ID `0.2.0-71-3df926c`；已把更新後提示詞另存到手機 `/sdcard/Download/ai-itinerary-prompt-v2.md`（原 `ai-itinerary-prompt.md` 保留未覆寫）。
 
+- [已做] **搜尋備援 Photon／ArcGIS、隔日跨區前日住宿錨點、AI 匯入清除舊景點（2026-12-23，未 commit／部署）**：
+  - 住宿／景點／AI 座標搜尋：`src/services/nominatim.ts` 新增 `enableFallbacks`（App 的 `getNominatimClient` 啟用）；Nominatim 無結果或不可用（含 429／逾時／網路錯誤）時，以 Photon（`photon.komoot.io`）與 ArcGIS World Geocoder 補查並合併去重；Photon 映射 `osm_key`／`osm_value` 分類，ArcGIS 映射地址與 `PlaceName`；舊版空快取不阻擋備援，空陣列仍快取供非備援模式。UI 提示同步；`nominatim.test.ts` 補 Photon、ArcGIS 備援測試。
+  - 隔日跨區前日住宿錨點：`src/ui/transit.ts` 新增 `dayAnchors`／`nearestDayAnchor`：一般日起點為當日住宿，但若前一晚住不同住宿且當日首個有座標景點離前日住宿較近（如 12/26 先在池上玩再移動新城），起點改用「前日住宿」，終點仍為當日住宿；當日往返日仍以中心為起終點。`buildDayTransitLegs`、`check/dayTiming.ts`、`check/engine.ts` C4、`check/route.ts` C7／C8（最近錨點判斷）、`src/ui/app.ts` 步驟 5 每日景點距離（顯示「距前日住宿」）全部串接；跨區長腿自然觸發 C7 跨區移動警告、C4/C6 起算時間正確。`transit.test.ts`／`route.test.ts` 補跨區案例。
+  - AI 匯入清除舊景點：`AiImportOptions.clearExisting` 與 `AiImportState.clearExisting`（不持久化）；勾選後先清空本行程所有段與候選池既有景點（含手動），新檔 ready 景點全部以新 id 建立並重排 order；diff 全部舊景點列 deleted（候選池日期空字串），預覽顯示「將刪除的既有景點（全部清除）」；與 replaceUnmarked 互斥，無 ready 景點仍不清除。`src/ui/aiItinerary.ts`／`app.ts`／`aiImportDraft.ts`／測試與 smoke（預覽 checkbox 勾選／取消提示）通過。
+  - 其他：AI 路線 parser 交通方式新增腳踏車／單車／機車／摩托車／接駁車（花東 md 的「搭腳踏車」可解析），`docs/ai-itinerary-prompt.md`／skill 交通方式清單同步。
+  - 測試：30 files、423 tests passed；`tsc`、`build`、`smoke` 通過；文件 `SchedMyTour-spec-Gemini.md`／`README.md`／skill 同步。
+
 ## 下一步（使用者操作）
 
 1. 部署已完成且為最新：GitHub 倉庫 `https://github.com/ykcnet/SchedMyTour`，GitHub Pages 來源為 GitHub Actions，網站 `https://ykcnet.github.io/SchedMyTour/`（路徑大小寫敏感）；最新功能部署 `d6b02f5`（v0.2.0・版本序 55，每日活動時數上限留空＝不設限）；版本序隨每次提交自動 +1。

@@ -216,6 +216,85 @@ describe('Nominatim 搜尋 client', () => {
     expect(aborted).toBe(true);
   });
 
+  it('備援搜尋：Nominatim 無結果時查 Photon 並轉換 OSM 分類', async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.startsWith('https://nominatim.openstreetmap.org/')) return jsonResponse([]);
+      if (url.startsWith('https://photon.komoot.io/')) {
+        return jsonResponse({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [121.2202, 23.125] },
+              properties: {
+                osm_key: 'tourism',
+                osm_value: 'guest_house',
+                name: '眾樂宿八民宿',
+                street: '中正路',
+                housenumber: '37',
+                city: '池上鄉',
+                county: '台東縣',
+                country: '台灣',
+              },
+            },
+          ],
+        });
+      }
+      return jsonResponse({ candidates: [] });
+    }) as typeof fetch;
+    const client = createNominatimClient({ fetchFn, minIntervalMs: 0, enableFallbacks: true });
+    const result = await client.search('池上眾樂宿八民宿');
+    expect(result).toEqual({
+      status: 'ok',
+      results: [
+        {
+          name: '眾樂宿八民宿',
+          displayName: '眾樂宿八民宿, 37 中正路, 池上鄉, 台東縣, 台灣',
+          coord: { lat: 23.125, lng: 121.2202 },
+          category: 'tourism',
+          type: 'guest_house',
+        },
+      ],
+    });
+    expect(urls.some((u) => u.includes('photon.komoot.io'))).toBe(true);
+    expect(urls.some((u) => u.includes('geocode.arcgis.com'))).toBe(true);
+  });
+
+  it('備援搜尋：Nominatim 限流且 Photon 無結果時改用 ArcGIS', async () => {
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('https://nominatim.openstreetmap.org/')) return new Response('slow', { status: 429 });
+      if (url.startsWith('https://photon.komoot.io/')) {
+        throw new TypeError('Failed to fetch');
+      }
+      return jsonResponse({
+        candidates: [
+          {
+            address: '池上眾樂宿八民宿, 台東縣池上鄉, 台灣',
+            location: { x: 121.2203437, y: 23.124969 },
+            attributes: { PlaceName: '池上眾樂宿八民宿', City: '池上鄉', Region: '台東縣', Country: 'TWN' },
+          },
+          { address: '壞資料', location: { x: 999, y: 0 }, attributes: {} },
+        ],
+      });
+    }) as typeof fetch;
+    const client = createNominatimClient({ fetchFn, minIntervalMs: 0, enableFallbacks: true });
+    const result = await client.search('池上眾樂宿八民宿');
+    expect(result).toEqual({
+      status: 'ok',
+      results: [
+        {
+          name: '池上眾樂宿八民宿',
+          displayName: '池上眾樂宿八民宿, 台東縣池上鄉, 台灣',
+          coord: { lat: 23.124969, lng: 121.2203437 },
+        },
+      ],
+    });
+  });
+
   it('LocalStorageNominatimCache 寫入、讀取、壞資料與配額錯誤', () => {
     const storage = new MemoryStorage();
     const cache = new LocalStorageNominatimCache(storage);

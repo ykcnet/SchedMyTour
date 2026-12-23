@@ -2,6 +2,7 @@ import { isValidTime, minutesOfTime } from '../model/dates';
 import { DEFAULT_DAY_START_TIME } from '../model/factories';
 import type { Coord, LocalDate, Place, Segment, Trip } from '../model/types';
 import { estimateTravelMinutes, haversineKm, isValidCoord } from './geo';
+import { dayAnchors } from '../ui/transit';
 
 export function isNonNegativeNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -32,14 +33,8 @@ export function estimateDayArrivals(
   const startTime = isValidTime(trip.dayStartTime) ? trip.dayStartTime : DEFAULT_DAY_START_TIME;
   let cursor: number | null = minutesOfTime(startTime);
 
-  const dayTrip = seg.dayTrips.find((d) => d.date === date);
-  const anchorCoord: Coord | null = dayTrip
-    ? isValidCoord(dayTrip.centerCoord)
-      ? dayTrip.centerCoord
-      : null
-    : seg.lodging && isValidCoord(seg.lodging.coord)
-      ? seg.lodging.coord
-      : null;
+  const startAnchor = dayAnchors(trip, seg, date).start;
+  const anchorCoord: Coord | null = startAnchor ? startAnchor.coord : null;
   const places = sortedDayPlaces(seg, date);
 
   for (let i = 0; i < places.length; i++) {

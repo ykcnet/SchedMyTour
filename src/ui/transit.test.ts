@@ -8,7 +8,9 @@ import {
   buildDayTransitLegs,
   buildLegActualUpdate,
   buildSegmentTransitDays,
+  dayAnchors,
   googleMapsTransitUrl,
+  nearestDayAnchor,
   summarizeDayTransit,
   type ActualField,
 } from './transit';
@@ -52,6 +54,52 @@ describe('市區交通路段建立（步驟 6）', () => {
       expect(leg.mapsUrl).toContain(`origin=${encodeURIComponent(`${leg.fromCoord.lat},${leg.fromCoord.lng}`)}`);
       expect(leg.mapsUrl).toContain(`destination=${encodeURIComponent(`${leg.toCoord.lat},${leg.toCoord.lng}`)}`);
     }
+  });
+
+  it('隔日跨區旅遊：新段首日景點靠近前日住宿時，起點改用前日住宿、終點仍為當日住宿', () => {
+    const trip = makeTrip();
+    const seg2 = trip.segments[1]!;
+    seg2.places = [];
+    seg2.places.push(
+      createPlace({
+        segmentId: seg2.id,
+        name: '東京景點',
+        coord: { lat: 35.6815, lng: 139.7673 },
+        assignedDate: '2026-04-04',
+        order: 1,
+        stayMinutes: 30,
+      }),
+      createPlace({
+        segmentId: seg2.id,
+        name: '京都景點',
+        coord: { lat: 34.9875, lng: 135.7592 },
+        assignedDate: '2026-04-04',
+        order: 2,
+        stayMinutes: 30,
+      }),
+    );
+    const anchors = dayAnchors(trip, seg2, '2026-04-04');
+    expect(anchors.start).toMatchObject({
+      label: '前日住宿「東京站前飯店」',
+      kind: 'previous-lodging',
+    });
+    expect(anchors.end).toMatchObject({ label: '住宿「京都站前飯店」', kind: 'lodging' });
+    const legs = buildDayTransitLegs(trip, seg2.id, '2026-04-04');
+    expect(legs.map((l) => l.kind)).toEqual(['fromAnchor', 'between', 'toAnchor']);
+    expect(legs[0]).toMatchObject({ fromLabel: '前日住宿「東京站前飯店」', toLabel: '東京景點' });
+    expect(legs[1]!.distanceKm).toBeGreaterThan(300);
+    expect(legs[2]).toMatchObject({ fromLabel: '京都景點', toLabel: '住宿「京都站前飯店」' });
+    expect(nearestDayAnchor(trip, seg2, '2026-04-04', { lat: 35.6815, lng: 139.7673 })?.anchor.kind).toBe(
+      'previous-lodging',
+    );
+  });
+
+  it('新段首日首景點靠近當日住宿時，起點仍使用當日住宿', () => {
+    const trip = makeTrip();
+    const seg2 = trip.segments[1]!;
+    const anchors = dayAnchors(trip, seg2, '2026-04-04');
+    expect(anchors.start).toMatchObject({ label: '住宿「京都站前飯店」', kind: 'lodging' });
+    expect(anchors.end).toMatchObject({ label: '住宿「京都站前飯店」', kind: 'lodging' });
   });
 
   it('導航系統設定套用到市區交通路線 URL（高德／百度）', () => {
