@@ -6,7 +6,7 @@
 ## 交接快照（2026-12-24）
 
 - 線上最新：`https://ykcnet.github.io/SchedMyTour/`，`sw.js` BUILD_ID `0.2.0-81-055f89f`；工作目錄乾淨（功能 commit `055f89f`）。
-- 最新功能：步驟 8「總覽與定案」新增「輸出到行程 widget」按鈕，將目前行程（交通、每晚住宿、景點與 30 分鐘前提醒）編碼成 `schedmytour://widget?v=1&d=...`，由小祕書 App（`com.miband.secretary`）接收後更新可調整大小的月曆行程 widget 並排入小祕書提醒；同一行程重複輸出會覆蓋更新。小祕書已加入 `ItineraryWidgetProvider`／`ItineraryWidgetRenderer`／`ItineraryWidgetStore`／`ItineraryWidgetImportActivity` 與 `kind=itinerary` 提醒，小祕書 Android 版已安裝驗證（`花東三日遊` 20 行程、18 提醒）。
+- 最新功能：步驟 8「總覽與定案」新增「輸出到行程 widget」按鈕，將目前行程（交通、每晚住宿、景點與 30 分鐘前提醒）編碼成 `schedmytour://widget?v=1&d=...`，由小祕書 App（`com.miband.secretary`）接收後更新可調整大小的週行程清單 widget（週一～週日、每天時段與行程名稱、可切換週）並排入小祕書提醒；同一行程重複輸出會覆蓋更新。小祕書已加入 `ItineraryWidgetProvider`／`ItineraryWidgetRenderer`／`ItineraryWidgetStore`／`ItineraryWidgetImportActivity` 與 `kind=itinerary` 提醒，小祕書 Android 版已安裝驗證（`花東三日遊` 20 行程、18 提醒）。
 - 驗證：`npx vitest run` 31 files／429 tests passed；`tsc --noEmit`、`npm run build`、`npm run smoke` 通過；Android 實機 WebAPK `v0.2.0 #81` 在步驟 8 點擊輸出，小祕書跳出「已更新行程 widget：花東三日遊（20 個行程…）」。
 - 手機無線偵錯：以 mDNS 找到 `192.168.1.104`（adb TLS 埠變動，`adb mdns services` 查目前埠）。
 - 目前無待修 bug；下一步等使用者回報實機操作或新需求。HANDOFF 詳細資料見文末「已做」與「驗證」區塊。
