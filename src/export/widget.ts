@@ -22,8 +22,13 @@ export interface ItineraryWidgetEvent {
   allDay: boolean;
   title: string;
   place: string;
+  notes: string;
   timezone: string;
   reminderMinutes: number | null;
+}
+
+function widgetNotes(parts: Array<string | null | undefined>): string {
+  return parts.filter((part): part is string => typeof part === 'string' && part.trim() !== '').join('\n').slice(0, 1000);
 }
 
 export interface ItineraryWidgetPayload {
@@ -75,6 +80,14 @@ export function buildItineraryWidgetPayload(trip: Trip, now: Date = new Date()):
     const [date, start] = transfer.departure.split('T');
     const [endDate, end] = transfer.arrival.split('T');
     const location = [transfer.originStation, transfer.destinationStation].filter(Boolean).join(' → ');
+    const noteParts: string[] = [];
+    if (transfer.serviceNumber) noteParts.push(`班次／航班：${transfer.serviceNumber}`);
+    if (transfer.originStation || transfer.destinationStation) {
+      noteParts.push(`車站／機場：${transfer.originStation || '未填'} → ${transfer.destinationStation || '未填'}`);
+    }
+    if (transfer.price) noteParts.push(`價格：${transfer.price.amount} ${transfer.price.currency}`);
+    if (transfer.bookingRef) noteParts.push(`訂位代號：${transfer.bookingRef}`);
+    if (transfer.notes) noteParts.push(transfer.notes);
     events.push({
       id: `${trip.id}-transfer-${transfer.id}`,
       date: date!,
@@ -84,6 +97,7 @@ export function buildItineraryWidgetPayload(trip: Trip, now: Date = new Date()):
       allDay: false,
       title: `交通：${transfer.originName} → ${transfer.destinationName}（${TRANSFER_MODE_LABELS[transfer.mode] ?? transfer.mode}）`,
       place: location || `${transfer.originName} → ${transfer.destinationName}`,
+      notes: widgetNotes(noteParts),
       timezone: transfer.originTimezone,
       reminderMinutes: WIDGET_REMINDER_MINUTES,
     });
@@ -95,6 +109,12 @@ export function buildItineraryWidgetPayload(trip: Trip, now: Date = new Date()):
     if (!isValidLocalDate(lodging.checkIn) || !isValidLocalDate(lodging.checkOut)) continue;
     if (lodging.checkOut <= lodging.checkIn) continue;
     const timezone = isValidTimeZone(segment.timezone) ? segment.timezone : 'Asia/Taipei';
+    const noteParts: string[] = [`入住 ${lodging.checkIn} → 退房 ${lodging.checkOut}`];
+    if (lodging.address) noteParts.push(`地址：${lodging.address}`);
+    if (lodging.phone) noteParts.push(`電話：${lodging.phone}`);
+    if (lodging.confirmationCode) noteParts.push(`訂位代號：${lodging.confirmationCode}`);
+    if (lodging.notes) noteParts.push(lodging.notes);
+    const notes = widgetNotes(noteParts);
     for (let date = lodging.checkIn; date < lodging.checkOut; date = addDays(date, 1)) {
       events.push({
         id: `${trip.id}-lodging-${lodging.id}-${date}`,
@@ -105,6 +125,7 @@ export function buildItineraryWidgetPayload(trip: Trip, now: Date = new Date()):
         allDay: true,
         title: `住宿：${lodging.name}`,
         place: lodging.address || lodging.name,
+        notes,
         timezone,
         reminderMinutes: null,
       });
@@ -125,6 +146,14 @@ export function buildItineraryWidgetPayload(trip: Trip, now: Date = new Date()):
             ? 60
             : 30;
       const endMinutes = arrivalMinutes + duration;
+      const noteParts: string[] = [
+        typeof place.stayMinutes === 'number'
+          ? `預計停留 ${place.stayMinutes} 分鐘`
+          : '停留時間未填，預設 60 分鐘',
+      ];
+      if (place.mustVisit) noteParts.push('必去景點');
+      if (place.ticketPrice) noteParts.push(`門票（每人）：${place.ticketPrice.amount} ${place.ticketPrice.currency}`);
+      if (place.notes) noteParts.push(place.notes);
       events.push({
         id: `${trip.id}-place-${place.id}`,
         date: addDays(day.date, Math.floor(arrivalMinutes / 1440)),
@@ -134,6 +163,7 @@ export function buildItineraryWidgetPayload(trip: Trip, now: Date = new Date()):
         allDay: false,
         title: `景點：${place.name}`,
         place: place.name,
+        notes: widgetNotes(noteParts),
         timezone: day.segment.timezone,
         reminderMinutes: WIDGET_REMINDER_MINUTES,
       });

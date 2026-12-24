@@ -28,6 +28,7 @@ describe('行程 widget 輸出資料', () => {
     const lodging = payload.events.filter((event) => event.allDay);
     expect(lodging.map((event) => event.date)).toEqual(['2026-04-01', '2026-04-02', '2026-04-03', '2026-04-04']);
     expect(lodging.every((event) => event.title.startsWith('住宿：') && event.reminderMinutes === null)).toBe(true);
+    expect(lodging[0]!.notes).toContain('入住 2026-04-01 → 退房 2026-04-04');
 
     const outbound = payload.events.find((event) => event.id.endsWith('-transfer-' + trip.transfers[0]!.id));
     expect(outbound).toMatchObject({
@@ -49,6 +50,7 @@ describe('行程 widget 輸出資料', () => {
       timezone: 'Asia/Tokyo',
       reminderMinutes: 30,
     });
+    expect(place!.notes).toContain('預計停留 120 分鐘');
   });
 
   it('略過未完成的交通草稿，並可用同一行程 ID 覆蓋更新', () => {
