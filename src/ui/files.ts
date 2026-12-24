@@ -5,6 +5,15 @@ export function exportFileName(now: Date = new Date()): string {
   return `schedmytour-backup-${date}-${time}.json`;
 }
 
+export function openExternalUrl(url: string): void {
+  const link = document.createElement('a');
+  link.href = url;
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 export function downloadText(filename: string, text: string, mime = 'application/json'): void {
   const blob = new Blob([text], { type: `${mime};charset=utf-8` });
   const url = URL.createObjectURL(blob);

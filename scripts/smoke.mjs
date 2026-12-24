@@ -545,6 +545,9 @@ try {
   if (topbarDisplay !== 'none') throw new Error('列印樣式未隱藏頂欄');
   if (overviewDisplay === 'none') throw new Error('列印樣式把總覽區塊隱藏了');
   if (overviewFilterDisplay !== 'none') throw new Error('列印樣式未隱藏總覽標籤篩選列');
+  if ((await page.getByRole('button', { name: '輸出到行程 widget' }).count()) !== 1) {
+    throw new Error('步驟 8 缺少「輸出到行程 widget」按鈕');
+  }
 
   const [icsDownload] = await Promise.all([
     page.waitForEvent('download'),

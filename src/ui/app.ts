@@ -59,6 +59,7 @@ import { buildDayTripUpsert, DAYTRIP_MODE_LABELS, removeDayTrip, type DayTripFor
 import { tripExportFileName } from '../export/filenames';
 import { buildIcs } from '../export/ics';
 import { buildMarkdown } from '../export/markdown';
+import { buildItineraryWidgetUrl } from '../export/widget';
 import {
   applyAiItineraryImport,
   parseAiItineraryMarkdown,
@@ -84,7 +85,7 @@ import {
   createCoordinateSearchBox,
 } from './coordinateSearch';
 import { el, type ElProps } from './dom';
-import { downloadText, exportFileName } from './files';
+import { downloadText, exportFileName, openExternalUrl } from './files';
 import {
   addImportedPlaces,
   parseImportFile,
@@ -4918,7 +4919,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       el(
         'p',
         { class: 'meta' },
-        '以下每日檢視可離線查看；三種輸出共用同一份行程資料：ICS 可匯入行事曆並含鬧鐘提醒、Markdown 方便備份分享、列印可存成 PDF。',
+        '以下每日檢視可離線查看；輸出共用同一份行程資料：ICS 可匯入行事曆並含鬧鐘提醒、Markdown 方便備份分享、列印可存成 PDF、行程 widget 會把小祕書桌面小工具更新為目前行程並排入提醒。',
       ),
       el(
         'div',
@@ -4951,6 +4952,20 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
           },
           '下載 Markdown',
         ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            onclick: () => {
+              openExternalUrl(buildItineraryWidgetUrl(trip));
+              state.error = null;
+              state.notice = '已將目前行程輸出到小祕書行程 widget';
+              render();
+            },
+          },
+          '輸出到行程 widget',
+        ),
         el('button', { type: 'button', class: 'btn', onclick: () => window.print() }, '列印／存成 PDF'),
       ),
     );
@@ -4963,7 +4978,7 @@ export async function mountApp(root: HTMLElement, store: TripStore): Promise<voi
       4: '住宿記錄與最近軌道車站查詢',
       5: '景點候選池、地圖與每日排程',
       6: '市區交通粗估與實際時間回填',
-      8: '總覽、定案與輸出（ICS／Markdown／列印）',
+      8: '總覽、定案與輸出（ICS／Markdown／列印／行程 widget）',
     };
     return el(
       'section',
